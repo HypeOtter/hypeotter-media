@@ -817,8 +817,8 @@ function draw(dt) {
   ctx.save();
   if (shake > 0) ctx.translate(rand(-6, 6) * shake * 2, rand(-6, 6) * shake * 2);
   if (scene === 'title') {
-    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); drawCover(imgTitle, 0.45);
-    ctx.fillStyle = 'rgba(0,0,10,0.35)'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); drawCover(imgTitle, 0.85);
+    ctx.fillStyle = 'rgba(0,0,10,0.28)'; ctx.fillRect(0, 0, W, H);
     centerText('CHRONO·EMPIRE', 190, 64, '#fff', MAG);
     centerText('SEASON ZERO // LEVEL 1: CERES-9 SMUGGLING LANES', 236, 16, TEAL, TEAL);
     { const tt = performance.now() / 1000; drawShip(W / 2 + Math.sin(tt * 0.8) * 30, 282 + Math.sin(tt * 1.6) * 5, false); }

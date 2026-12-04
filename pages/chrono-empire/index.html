@@ -7,7 +7,7 @@
 <meta property="og:image" content="https://hypeotter.github.io/hypeotter-media/chrono-empire/title_bg.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#000000">
-<title>Chrono Empire — Level 1: Ceres-9 Smuggling Lanes</title>
+<title>Chrono Empire — Season Zero: Levels 1–2</title>
 <style>
 html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
 body{display:flex;align-items:center;justify-content:center}
@@ -32,10 +32,14 @@ canvas{display:block;image-rendering:auto;background:#000}
 <img id="img_hauler" style="display:none" alt="" src="hauler.png">
 <img id="img_boss" style="display:none" alt="" src="boss.png">
 <img id="img_rock" style="display:none" alt="" src="rock.png">
+<img id="img_bg_belt" style="display:none" alt="" src="bg_belt.jpg">
+<img id="img_refinery" style="display:none" alt="" src="refinery.png">
+<img id="img_gunboat" style="display:none" alt="" src="gunboat.png">
+<img id="img_miner" style="display:none" alt="" src="miner.png">
 <div id="epbox"><div id="eptitle">EPISODE 1 // FIRST RUN — TRANSMISSION</div><video id="ep1" playsinline webkit-playsinline controls preload="auto"></video><button id="epclose">SKIP ▶▶</button></div>
 <div id="rotate">↻ Rotate your phone to landscape for the best run</div>
 <script>
-// CHRONO EMPIRE — Level 1: Ceres-9 Smuggling Lanes
+// CHRONO EMPIRE — Level 1: Ceres-9 Smuggling Lanes · Level 2: The Dust Belt (v12)
 // Vanilla Canvas prototype, structured to port to Phaser later.
 (() => {
 'use strict';
@@ -60,7 +64,7 @@ window.addEventListener('resize', resize); resize();
 
 // ---------- Images ----------
 const IMG = {};
-['title_bg','unlock_bg','ship','fighter','dart','turret','hauler','boss','rock','bg_city','rocktex'].forEach(k => {
+['title_bg','unlock_bg','ship','fighter','dart','turret','hauler','boss','rock','bg_city','rocktex','bg_belt','refinery','gunboat','miner'].forEach(k => {
   const el = document.getElementById('img_' + k);
   IMG[k] = el || new Image();
 });
@@ -115,12 +119,60 @@ window.addEventListener('message', ev => {
   if (!SHIP_ORIGINS.some(re => re.test(ev.origin))) return;
   const m = ev.data || {};
   if (m.type === 'CHRONO_SET_SHIP') setCustomShip(m.image, m.name, true);
+  if (m.type === 'CHRONO_SET_PILOT') setPilot(m.image, m.name, true);
 });
+// ---------- Pilot portrait (cosmetic) ----------
+// Sources: ?pilot=<https or data URL>&callsign=NAME, postMessage {type:'CHRONO_SET_PILOT', image, name}, or the last saved pilot.
+let pilotImg = null, pilotName = '';
+function pilotReply(ok) { try { window.parent.postMessage({ type: 'CHRONO_PILOT_APPLIED', ok, name: pilotName }, '*'); } catch (e) {} }
+function setPilot(src, name, save) {
+  const nm = String(name || '').replace(/[^\w .'\-#]/g, '').slice(0, 16).toUpperCase();
+  if (src === 'default') { pilotImg = null; pilotName = ''; try { localStorage.removeItem('chrono_pilot'); } catch (e) {} pilotReply(true); return; }
+  if (!src) { if (nm) { pilotName = nm; if (save) { try { const sv = JSON.parse(localStorage.getItem('chrono_pilot') || 'null') || {}; sv.name = nm; localStorage.setItem('chrono_pilot', JSON.stringify(sv)); } catch (e) {} } pilotReply(true); } return; }
+  if (!/^(https:|data:image\/(png|jpeg|webp);base64,)/.test(src)) { pilotReply(false); return; }
+  const load = (cors) => {
+    const im = new Image(); if (cors) im.crossOrigin = 'anonymous';
+    im.onload = () => {
+      // centre-crop to a 128px square once
+      const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+      const sz = Math.min(im.naturalWidth, im.naturalHeight) || 1;
+      try { x.drawImage(im, (im.naturalWidth - sz) / 2, (im.naturalHeight - sz) / 2, sz, sz, 0, 0, 128, 128); } catch (e) {}
+      c.complete = true; c.naturalWidth = 128; pilotImg = c; pilotName = nm || pilotName || 'PILOT';
+      if (save && src.length < 3e6) { try { localStorage.setItem('chrono_pilot', JSON.stringify({ src, name: pilotName })); } catch (e) {} }
+      pilotReply(true);
+    };
+    im.onerror = () => { if (cors && /^https:/.test(src)) load(false); else pilotReply(false); };
+    im.src = src;
+  };
+  load(true);
+}
+function drawPilot(x, y, r, label, alpha = 1) {
+  if (!pilotImg && !pilotName) return;
+  ctx.save(); ctx.globalAlpha = alpha;
+  ctx.fillStyle = '#05060c'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+  if (pilotImg) { ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.clip(); ctx.drawImage(pilotImg, x - r, y - r, r * 2, r * 2); ctx.restore(); }
+  else { ctx.fillStyle = TEAL; ctx.font = `bold ${Math.round(r)}px monospace`; ctx.textAlign = 'center'; ctx.fillText(pilotName.slice(0, 2), x, y + r * 0.35); }
+  glow(TEAL, r > 20 ? 14 : 8); ctx.strokeStyle = TEAL; ctx.lineWidth = r > 20 ? 3 : 2; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.stroke(); noGlow();
+  if (label) {
+    ctx.textAlign = r > 20 ? 'center' : 'left'; ctx.fillStyle = '#cff'; ctx.font = `bold ${r > 20 ? 14 : 12}px monospace`;
+    if (r > 20) { ctx.fillStyle = '#8a93a8'; ctx.font = '11px monospace'; ctx.fillText('PILOT', x, y + r + 16); ctx.fillStyle = '#cff'; ctx.font = 'bold 14px monospace'; ctx.fillText(pilotName || 'PILOT', x, y + r + 32); }
+    else ctx.fillText(pilotName || 'PILOT', x + r + 7, y + 4);
+    ctx.textAlign = 'left';
+  }
+  ctx.restore();
+}
 {
   let q = null; try { q = new URLSearchParams(location.search).get('ship'); } catch (e) {}
   if (q) setCustomShip(q, 'Custom ship', true);
   else { try { const sv = JSON.parse(localStorage.getItem('chrono_ship') || 'null'); if (sv) setCustomShip(sv.src, sv.name, false); } catch (e) {} }
-  try { window.parent.postMessage({ type: 'CHRONO_READY', version: 11 }, '*'); } catch (e) {}
+  let pq = null, cs = null; try { const u = new URLSearchParams(location.search); pq = u.get('pilot'); cs = u.get('callsign'); } catch (e) {}
+  if (pq) setPilot(pq, cs, true);
+  else {
+    let sv = null; try { sv = JSON.parse(localStorage.getItem('chrono_pilot') || 'null'); } catch (e) {}
+    if (cs) setPilot(null, cs, true);
+    if (sv && sv.src) setPilot(sv.src, cs || sv.name, false); else if (sv && !cs) pilotName = sv.name || '';
+  }
+  try { window.parent.postMessage({ type: 'CHRONO_READY', version: 12 }, '*'); } catch (e) {}
 }
 function shipSize() { // fit the skin inside a 120x50 box (hitbox unchanged)
   if (!customShip) return [104, 50];
@@ -199,7 +251,7 @@ window.addEventListener('keydown', e => {
     if (e.key === 'Shift' || e.key === 'k' || e.key === 'K') activatePressed = true;
     if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') { if (scene === 'play') paused = !paused; }
     if (e.key === '`') debug = !debug;
-    if ((e.key === 'b' || e.key === 'B') && debug && scene === 'play') { levelT = BOSS_T - 1; clearEnemies(); }
+    if ((e.key === 'b' || e.key === 'B') && debug && scene === 'play' && !boss) { levelT = LV[level].bossT - 1; clearEnemies(); }
     if (e.key === 'm' || e.key === 'M') muted = !muted;
     onAnyPress();
   }
@@ -256,26 +308,53 @@ let score = 0, hiScore = 0, lives = 3, levelT = 0, runMs = 0, shards = 0, shake 
 let player, pBullets, eBullets, enemies, pickups, particles, popups, drones, trail, boss, warnT;
 const METER = ['THRUST', 'SEEKER', 'TWIN', 'BEAM', 'DRONE', 'SHIELD'];
 let meterIdx = -1;
-const BOSS_T = 118;
+const BOSS_T = 118, BOSS_T2 = 120;
+
+// ---------- Levels & progression ----------
+const LV = {
+  1: { name: 'CERES-9 SMUGGLING LANES', short: 'CERES-9 LANES', bossT: BOSS_T, boss: 'THE CUSTOMS WARDEN', warn: 'CUSTOMS WARSHIP APPROACHING', go: 'LAUNCH — GET THE CARGO THROUGH' },
+  2: { name: 'THE DUST BELT', short: 'THE DUST BELT', bossT: BOSS_T2, boss: 'THE REFINERY', warn: 'CARTEL REFINERY RIG AHEAD', go: 'THE DUST BELT — FIND THE REFINERY' }
+};
+const MAX_LEVEL = 2;
+let level = 1, selLevel = 1, unlocked = 1, noHangar = false, warpT = 0, carry = null, debugParam = false;
+try { unlocked = clamp(parseInt(localStorage.getItem('chrono_unlocked') || '1', 10) || 1, 1, MAX_LEVEL); } catch (e) {}
+{
+  let q = null; try { const u = new URLSearchParams(location.search); q = parseInt(u.get('level') || '', 10); debugParam = u.has('debug'); } catch (e) {}
+  if (debugParam) debug = true;
+  if (q >= 1 && q <= MAX_LEVEL && (q <= unlocked || debugParam)) selLevel = q;
+}
+const levelOpen = n => n <= unlocked || debugParam;
+function unlockLevel(n) { if (n > unlocked) { unlocked = Math.min(MAX_LEVEL, n); try { localStorage.setItem('chrono_unlocked', String(unlocked)); } catch (e) {} } }
 
 function resetPlayer(keepThrust) {
   const thrust = keepThrust ? Math.min(1, player ? player.thrust : 0) : 0;
   player = { x: 140, y: H / 2, w: 14, h: 8, thrust, seeker: false, mode: 'single', shield: 0, cool: 0, mcool: 0, inv: 2.5, dead: 0 };
   drones = []; trail = [];
 }
-function newGame() {
+function newGame(lv, cont) {
+  level = lv || 1; SCRIPT = SCRIPTS[level];
   score = 0; lives = 3; levelT = 0; runMs = 0; shards = 0; meterIdx = -1; shake = 0; warnT = 0;
   pBullets = []; eBullets = []; enemies = []; pickups = []; particles = []; popups = []; boss = null; player = null;
   resetPlayer(false); spawnIdx = 0; scene = 'play'; paused = false;
-  launchT = 0; player.x = 30; player.inv = 4;
+  launchT = 0; player.x = 30; player.inv = 4; noHangar = false;
+  if (cont) { // continuing a run: carry score, lives and the ship's upgrades
+    score = cont.score; lives = Math.max(1, cont.lives); player.thrust = cont.thrust; player.seeker = cont.seeker; player.mode = cont.mode;
+    for (let i = 0; i < cont.drones; i++) drones.push({ x: 30, y: H / 2 });
+    noHangar = true;
+  }
 }
 let launchT = 99; const LAUNCH = 2.4;
-function clearEnemies() { enemies.length = 0; eBullets.length = 0; spawnIdx = SCRIPT.findIndex(s => s.t >= BOSS_T - 1); if (spawnIdx < 0) spawnIdx = SCRIPT.length; }
+function clearEnemies() { enemies.length = 0; eBullets.length = 0; spawnIdx = SCRIPT.findIndex(s => s.t >= LV[level].bossT - 1); if (spawnIdx < 0) spawnIdx = SCRIPT.length; }
 
 // ---------- Background ----------
 const stars = Array.from({ length: 120 }, () => ({ x: rand(0, W), y: rand(0, H), z: rand(0.2, 1) }));
 const city = []; { let x = 0; while (x < W * 2) { const w = rand(20, 60), h = rand(40, 160); city.push({ x, w, h, win: Array.from({ length: 8 }, () => [rand(0, 1), rand(0, 1), Math.random() < 0.5 ? TEAL : MAG]) }); x += w + rand(2, 10); } }
 function terrainH(x, top) { // world x -> height of floor/ceiling
+  if (level === 2) { // Dust Belt: jagged rubble shelves, pinches into a mine corridor at t 38-64
+    let base = 18 + 9 * Math.sin(x * 0.005 * (top ? 1.4 : 1)) + 9 * Math.abs(Math.sin(x * 0.019 + (top ? 1 : 0))) + 4 * Math.sin(x * 0.07);
+    const narrow = clamp((levelT - 38) / 8, 0, 1) * clamp((64 - levelT) / 6, 0, 1);
+    return base + narrow * (top ? 62 : 70) * (0.55 + 0.45 * Math.sin(x * 0.0045 + 1));
+  }
   const k = top ? 1.7 : 1;
   let base = 26 + 14 * Math.sin(x * 0.004 * k) + 10 * Math.sin(x * 0.011 + (top ? 2 : 0));
   // corridor narrows during mid-section (t 45-90)
@@ -286,8 +365,52 @@ let scrollX = 0, dtBg = 0;
 const cityLights = Array.from({ length: 170 }, () => { const beacon = Math.random() < 0.06; return { x: rand(0, 1936), y: rand(300, 470), s: beacon ? 2.5 : rand(1.2, 2.4), c: beacon ? RED : (Math.random() < 0.55 ? TEAL : (Math.random() < 0.5 ? MAG : '#ffd9a0')), sp: rand(0.5, 3), ph: rand(0, 6.28), beacon }; });
 const traffic = Array.from({ length: 9 }, () => ({ x: rand(0, W), y: rand(250, 330), v: rand(8, 26) * (Math.random() < 0.5 ? 1 : -1), c: Math.random() < 0.5 ? '#cfffff' : '#ffd9a0', ph: rand(0, 6) }));
 const haze = Array.from({ length: 5 }, (_, i) => ({ x: rand(0, W), y: rand(260, 460), r: rand(160, 280), v: rand(6, 16), c: i % 2 ? 'rgba(255,47,160,0.05)' : 'rgba(25,224,208,0.045)' }));
+const beltLights = Array.from({ length: 120 }, () => ({ x: rand(0, 3936), y: rand(60, 520), s: rand(1.2, 2.6), c: Math.random() < 0.08 ? RED : Math.random() < 0.5 ? TEAL : (Math.random() < 0.5 ? '#ffb347' : MAG), sp: rand(0.5, 3), ph: rand(0, 6.28) }));
+const dust = Array.from({ length: 26 }, () => ({ x: rand(0, W), y: rand(40, H - 40), r: rand(3, 11), z: rand(0.25, 0.7), rot: rand(0, 6), vr: rand(-1, 1) }));
+function drawBelt(dt) {
+  ctx.fillStyle = '#03040a'; ctx.fillRect(0, 0, W, H);
+  for (const s of stars) { s.x -= 40 * s.z * dt; if (s.x < 0) { s.x = W; s.y = rand(0, H); } ctx.fillStyle = `rgba(200,230,255,${s.z * 0.8})`; ctx.fillRect(s.x, s.y, s.z * 2, s.z * 2); }
+  const tm = performance.now() / 1000;
+  let off = 0, bw = W;
+  if (ready(IMG.bg_belt)) {
+    bw = IMG.bg_belt.naturalWidth * H / IMG.bg_belt.naturalHeight; off = (scrollX * 0.16) % bw;
+    ctx.drawImage(IMG.bg_belt, -off, 0, bw, H); ctx.drawImage(IMG.bg_belt, bw - off, 0, bw, H);
+    ctx.fillStyle = 'rgba(2,2,10,0.28)'; ctx.fillRect(0, 0, W, H);
+  }
+  // blinking rig work-lights
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  const k = bw / 3936;
+  for (const L of beltLights) {
+    let x = L.x * k - off; if (x < -4) x += bw; if (x > W + 4) continue;
+    ctx.globalAlpha = 0.2 + 0.5 * (0.5 + 0.5 * Math.sin(tm * L.sp + L.ph)); ctx.fillStyle = L.c; ctx.fillRect(x, L.y, L.s, L.s);
+  }
+  ctx.restore(); ctx.globalAlpha = 1;
+  // drifting background rubble (parallax, not collidable)
+  for (const d of dust) {
+    d.x -= 120 * d.z * dt; d.rot += d.vr * dt; if (d.x < -20) { d.x = W + 20; d.y = rand(40, H - 40); }
+    if (ready(IMG.rock)) { ctx.save(); ctx.globalAlpha = 0.35 + d.z * 0.5; ctx.translate(d.x, d.y); ctx.rotate(d.rot); ctx.drawImage(IMG.rock, -d.r * 1.15, -d.r * 0.88, d.r * 2.3, d.r * 1.75); ctx.restore(); }
+    else { ctx.fillStyle = 'rgba(70,60,90,0.5)'; ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, 7); ctx.fill(); }
+  }
+  ctx.globalAlpha = 1;
+  // terrain: rubble shelves with amber/teal work-light edges
+  for (const top of [true, false]) {
+    ctx.beginPath(); ctx.moveTo(0, top ? 0 : H);
+    for (let x = 0; x <= W; x += 12) { const h = terrainH(x + scrollX, top); ctx.lineTo(x, top ? h : H - h); }
+    ctx.lineTo(W, top ? 0 : H); ctx.closePath();
+    if (!rockPattern && ready(IMG.rocktex)) rockPattern = ctx.createPattern(IMG.rocktex, 'repeat');
+    if (rockPattern) { ctx.save(); ctx.translate(-scrollX % 256, 0); ctx.fillStyle = rockPattern; ctx.fill(); ctx.restore(); ctx.fillStyle = 'rgba(14,8,2,0.35)'; ctx.fill(); }
+    else { ctx.fillStyle = '#16100a'; ctx.fill(); }
+    const ec = top ? TEAL : '#ffb347';
+    glow(ec, 12); ctx.strokeStyle = ec; ctx.lineWidth = 1.5; ctx.globalAlpha = 0.75; ctx.beginPath();
+    for (let x = 0; x <= W; x += 12) { const h = terrainH(x + scrollX, top); x === 0 ? ctx.moveTo(x, top ? h : H - h) : ctx.lineTo(x, top ? h : H - h); }
+    ctx.stroke(); noGlow(); ctx.globalAlpha = 1;
+  }
+  const hz = ctx.createLinearGradient(0, 0, 0, H); hz.addColorStop(0, 'rgba(25,224,208,0.04)'); hz.addColorStop(0.5, 'rgba(0,0,0,0)'); hz.addColorStop(1, 'rgba(255,150,40,0.05)');
+  ctx.fillStyle = hz; ctx.fillRect(0, 0, W, H);
+}
 function drawBackground(dt) {
   dtBg = dt;
+  if (level === 2) { drawBelt(dt); return; }
   const g = ctx.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, '#0a0c22'); g.addColorStop(1, '#1a1440');
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
@@ -357,9 +480,10 @@ function drawBackground(dt) {
 
 // ---------- Level script ----------
 // type: wave (sine formation of 5), dart, turret, rock, hauler (mid-boss), boss
-const SCRIPT = [];
+const SCRIPTS = { 1: [], 2: [] };
+let SCRIPT = SCRIPTS[1];
 (function build() {
-  const add = (t, type, o = {}) => SCRIPT.push(Object.assign({ t, type }, o));
+  const add = (t, type, o = {}) => SCRIPTS[1].push(Object.assign({ t, type }, o));
   for (let t = 3; t < 40; t += 4.5) add(t, 'wave', { y: rand(140, 400) });
   for (let t = 8; t < 40; t += 6) add(t, 'dart', { n: 3 });
   for (let t = 12; t < 44; t += 5) add(t, 'turret');
@@ -371,6 +495,29 @@ const SCRIPT = [];
   for (let t = 90; t < 112; t += 4) add(t, 'turret');
   add(113, 'warn');
   add(BOSS_T, 'boss');
+})();
+// Level 2 — The Dust Belt. Types: aster (breakable, splits), swarm (homing mining drones), gunboat (strafes from behind),
+// mine (proximity burst), fence (laser fence between two emitter nodes), barge (mid-boss), refinery (boss)
+(function build2() {
+  const add = (t, type, o = {}) => SCRIPTS[2].push(Object.assign({ t, type }, o));
+  for (let t = 2.5; t < 36; t += 2.3) add(t, 'aster', { y: rand(120, 420) });
+  for (let t = 4; t < 36; t += 5.5) add(t, 'swarm', { y: rand(130, 410), n: 6 });
+  for (let t = 7; t < 36; t += 7) add(t, 'wave', { y: rand(150, 390) });
+  add(16, 'gunboat', { top: true }); add(27, 'gunboat', { top: false }); add(33, 'gunboat', { top: true });
+  for (let t = 12; t < 36; t += 6) add(t, 'turret');
+  // the pinch: mine field + laser fences
+  for (let t = 38; t < 62; t += 1.7) add(t, 'mine', { y: rand(170, 370) });
+  for (let t = 41; t < 63; t += 6.5) add(t, 'fence');
+  for (let t = 44; t < 62; t += 8) add(t, 'swarm', { y: rand(200, 340), n: 5 });
+  add(66, 'barge');
+  for (let t = 85; t < 112; t += 2.6) add(t, 'aster', { y: rand(110, 430) });
+  for (let t = 86; t < 112; t += 4.5) add(t, 'swarm', { y: rand(120, 420), n: 7 });
+  for (let t = 88; t < 112; t += 6) add(t, 'gunboat', { top: Math.random() < 0.5 });
+  for (let t = 90; t < 110; t += 9) add(t, 'fence');
+  for (let t = 92; t < 112; t += 5) add(t, 'turret');
+  add(114, 'warn');
+  add(BOSS_T2, 'refinery');
+  SCRIPTS[2].sort((a, b) => a.t - b.t);
 })();
 let spawnIdx = 0;
 let formationId = 0;
@@ -390,6 +537,26 @@ function spawn(s) {
     enemies.push({ k: 'rock', x: W + r, y: s.y, w: r * 1.6, h: r * 1.6, r, hp: r / 8 * D.hp, vy: rand(-30, 30), rot: 0, vr: rand(-2, 2), red: Math.random() < 0.12, sc: 50 });
   } else if (s.type === 'hauler') {
     enemies.push({ k: 'hauler', x: W + 110, y: H / 2, w: 190, h: 70, hp: 60 * D.hp, max: 60 * D.hp, cool: 1, t: 0, red: true, sc: 3000 });
+  } else if (s.type === 'aster') {
+    const r = rand(26, 46);
+    enemies.push({ k: 'aster', x: W + r + 10, y: s.y, w: r * 1.6, h: r * 1.5, r, hp: r / 5 * D.hp, vx: rand(70, 125), vy: rand(-18, 18), rot: rand(0, 6), vr: rand(-0.8, 0.8), red: Math.random() < 0.15, sc: 120, gl: rand(0, 6) });
+  } else if (s.type === 'swarm') {
+    const id = ++formationId;
+    for (let i = 0; i < s.n; i++) enemies.push({ k: 'miner', x: W + 30 + i * 34, y: s.y + rand(-40, 40), vx: -170, vy: 0, w: 34, h: 22, hp: 1 * D.hp, fid: id, red: false, sc: 80, delay: i * 0.18 });
+    formations[id] = s.n;
+  } else if (s.type === 'gunboat') {
+    enemies.push({ k: 'gunboat', x: -130, y: s.top ? 95 : H - 105, y0: s.top ? 95 : H - 105, w: 96, h: 34, hp: 7 * D.hp, cool: 1.1, red: Math.random() < 0.5, sc: 400, t: -1.1 });
+  } else if (s.type === 'mine') {
+    enemies.push({ k: 'mine', x: W + 20, y: s.y, y0: s.y, w: 24, h: 24, hp: 2 * D.hp, arm: 0, red: false, sc: 60, ph: rand(0, 6) });
+  } else if (s.type === 'fence') {
+    const top = { k: 'node', top: true, x: W + 30, y: 0, w: 28, h: 30, hp: 4 * D.hp, red: false, sc: 150 };
+    const bot = { k: 'node', top: false, x: W + 30, y: 0, w: 28, h: 30, hp: 4 * D.hp, red: true, sc: 150 };
+    top.pair = bot; bot.pair = top; top.ph = rand(0, 2); enemies.push(top, bot);
+  } else if (s.type === 'barge') {
+    enemies.push({ k: 'barge', x: W + 120, y: H / 2, w: 200, h: 72, hp: 85 * D.hp, max: 85 * D.hp, cool: 1.2, lcool: 2.5, t: 0, red: true, sc: 4000 });
+    popups.push({ x: W / 2, y: 120, txt: 'MID-BOSS — ORE CRUSHER', t: 2.4, c: '#ffb347' });
+  } else if (s.type === 'refinery') {
+    boss = { kind: 'refinery', x: W + 240, y: H / 2, w: 400, h: 200, hp: 150 * D.hp, max: 150 * D.hp, t: 0, open: false, cool: 1, acool: 1.5, mcool: 3, phase: 1, flash: 0, dying: 0, ang: 0 };
   } else if (s.type === 'warn') { warnT = 4; sfx.warn(); }
   else if (s.type === 'boss') {
     boss = { x: W + 200, y: H / 2, w: 320, h: 160, hp: 120 * D.hp, max: 120 * D.hp, t: 0, open: false, cool: 1, phase: 1, flash: 0, dying: 0 };
@@ -461,8 +628,13 @@ function explode(x, y, n = 18, c = MAG, sp = 220) {
 }
 function killEnemy(e) {
   score += e.sc; popups.push({ x: e.x, y: e.y, txt: '+' + e.sc, t: 0.8, c: '#fff' });
-  explode(e.x, e.y, e.k === 'hauler' ? 80 : 18, e.red ? RED : MAG, e.k === 'hauler' ? 400 : 220);
-  if (e.k === 'hauler') { shake = 0.6; sfx.big(); } else sfx.boom();
+  const bigK = e.k === 'hauler' || e.k === 'barge';
+  explode(e.x, e.y, bigK ? 80 : 18, e.red ? RED : (e.k === 'miner' || e.k === 'aster' ? '#ffb347' : MAG), bigK ? 400 : 220);
+  if (bigK) { shake = 0.6; sfx.big(); } else sfx.boom();
+  if (e.k === 'aster' && e.r > 24) { // breaks into chunks
+    const n = e.r > 38 ? 3 : 2;
+    for (let i = 0; i < n; i++) { const r = e.r * rand(0.4, 0.55); enemies.push({ k: 'rock', x: e.x + rand(-8, 8), y: e.y + rand(-8, 8), w: r * 1.6, h: r * 1.6, r, hp: r / 8 * DIFF[difficulty].hp, vy: (i - (n - 1) / 2) * 90 + rand(-20, 20), rot: 0, vr: rand(-2, 2), red: false, sc: 50 }); }
+  }
   let drop = e.red;
   if (e.fid) { formations[e.fid]--; if (formations[e.fid] === 0) drop = true; }
   if (drop) pickups.push({ x: e.x, y: e.y, w: 20, h: 20, t: 0 });
@@ -481,7 +653,7 @@ function update(dt) {
     launchT += dt; scrollX += 120 * dt;
     const k = launchT / LAUNCH; player.x = 30 + 110 * (1 - Math.pow(1 - k, 3)); player.y = H / 2;
     touch.dx = touch.dy = 0;
-    if (launchT >= LAUNCH) popups.push({ x: W / 2, y: H / 2 - 40, txt: 'LAUNCH — GET THE CARGO THROUGH', t: 2, c: TEAL });
+    if (launchT >= LAUNCH) popups.push({ x: W / 2, y: H / 2 - 40, txt: LV[level].go, t: 2, c: TEAL });
     for (const q of particles) { q.x += q.vx * dt; q.y += q.vy * dt; q.t -= dt; }
     if (Math.random() < 0.9) particles.push({ x: player.x - 22, y: player.y + rand(-3, 3), vx: -rand(150, 300), vy: rand(-20, 20), t: 0.35, s: 3, c: '#ffb347' });
     particles = particles.filter(q => q.t > 0);
@@ -495,7 +667,7 @@ function update(dt) {
   // player
   if (p.dead > 0) {
     p.dead -= dt;
-    if (p.dead <= 0) { if (lives <= 0) { scene = 'over'; hiScore = Math.max(hiScore, score); setTimeout(() => playClip('clip2', 'EPISODE 1 // FIRST RUN — RUN FAILED', null), 1200); return; } resetPlayer(true); meterIdx = -1; }
+    if (p.dead <= 0) { if (lives <= 0) { scene = 'over'; hiScore = Math.max(hiScore, score); setTimeout(() => playClip('clip2', level === 2 ? 'LEVEL 2 // THE DUST BELT — RUN FAILED' : 'EPISODE 1 // FIRST RUN — RUN FAILED', null), 1200); return; } resetPlayer(true); meterIdx = -1; }
   } else {
     const sp = 180 + p.thrust * 45;
     let mx = 0, my = 0;
@@ -549,15 +721,67 @@ function update(dt) {
       if (e.cool <= 0) { for (let s = -2; s <= 2; s++) enemyShoot(e.x - 70, e.y, 0.9, s * 0.18); e.cool = 1.6 / D.fr; }
       if (e.t > 14) e.x -= 300 * dt; // leaves if not killed in time
     }
+    else if (e.k === 'aster') { e.x -= e.vx * dt; e.y += e.vy * dt; e.rot += e.vr * dt; if (e.y < 70 || e.y > H - 70) e.vy *= -1; }
+    else if (e.k === 'miner') {
+      if (e.delay > 0) { e.delay -= dt; e.x -= 60 * dt; }
+      else {
+        const sp = 150 + 25 * difficulty;
+        if (e.t < 5.5 && player.dead <= 0) { // swarm toward the player with limited turning
+          const a = Math.atan2(player.y - e.y, player.x - e.x), k = Math.min(1, dt * 1.6);
+          e.vx += (Math.cos(a) * sp - e.vx) * k; e.vy += (Math.sin(a) * sp - e.vy) * k;
+        } else { e.vx += (-260 - e.vx) * Math.min(1, dt * 2); }
+        e.x += e.vx * dt; e.y += e.vy * dt + Math.sin(e.t * 9 + e.sc) * 0.6;
+      }
+    }
+    else if (e.k === 'gunboat') {
+      // comes up from behind, strafes past the player, then leaves ahead
+      if (e.t < 0) { /* warning arrow only */ }
+      else {
+        const vx = e.t < 1.2 ? 330 : e.t < 5 ? 95 : 300; e.x += vx * dt; e.y = e.y0 + Math.sin(e.t * 1.6) * 28;
+        e.cool -= dt;
+        if (e.cool <= 0 && e.x > 30 && e.x < W - 30) {
+          eBullets.push({ x: e.x + 40, y: e.y + (e.y0 < H / 2 ? 10 : -10), vx: 0, vy: (e.y0 < H / 2 ? 1 : -1) * 230 * D.bs, w: 8, h: 8 });
+          enemyShoot(e.x + 40, e.y, 1.05); e.cool = 0.75 / D.fr;
+        }
+      }
+    }
+    else if (e.k === 'mine') {
+      e.x -= 110 * dt; e.y = e.y0 + Math.sin(e.t * 1.7 + e.ph) * 14;
+      if (!e.arm && player.dead <= 0 && Math.hypot(player.x - e.x, player.y - e.y) < 95) { e.arm = 0.6; }
+      if (e.arm) { e.arm -= dt; if (e.arm <= 0) { // burst
+        for (let a = 0; a < 8; a++) { const ang = a * Math.PI / 4 + 0.2; eBullets.push({ x: e.x, y: e.y, vx: Math.cos(ang) * 190 * D.bs, vy: Math.sin(ang) * 190 * D.bs, w: 8, h: 8 }); }
+        explode(e.x, e.y, 14, RED, 180); sfx.boom(); e.dead = true; } }
+    }
+    else if (e.k === 'node') {
+      e.x -= 120 * dt; const h = terrainH(e.x + scrollX, e.top); e.y = e.top ? h + 12 : H - h - 12;
+    }
+    else if (e.k === 'barge') {
+      e.x = Math.max(W - 190, e.x - 80 * dt); e.y = H / 2 + Math.sin(e.t * 0.7) * 120;
+      e.cool -= dt; e.lcool -= dt;
+      if (e.cool <= 0 && e.t < 18) { for (let q = -3; q <= 3; q++) enemyShoot(e.x - 90, e.y, 0.85, q * 0.15); e.cool = 1.5 / D.fr; }
+      if (e.lcool <= 0 && e.t < 18) { // launches mining drones
+        const id = ++formationId; formations[id] = 3;
+        for (let i = 0; i < 3; i++) enemies.push({ k: 'miner', x: e.x - 60, y: e.y + (i - 1) * 30, vx: -120, vy: (i - 1) * 60, w: 34, h: 22, hp: 1 * D.hp, fid: id, red: false, sc: 80, delay: 0 });
+        e.lcool = 3.2;
+      }
+      if (e.t > 19) e.x -= 300 * dt;
+    }
     for (const b of pBullets) if (!b.dead && hit(b, e)) {
       e.hp -= b.dmg; e.flash = 0.06; if (!b.pierce) b.dead = true;
       if (e.hp <= 0 && !e.dead) { e.dead = true; killEnemy(e); }
     }
     if (e.flash > 0) e.flash -= dt;
-    if (player.dead <= 0 && hit({ x: player.x, y: player.y, w: player.w, h: player.h }, e)) { playerDie(); if (e.k !== 'hauler') { e.hp -= 5; if (e.hp <= 0 && !e.dead) { e.dead = true; killEnemy(e); } } }
+    if (e.k === 'gunboat' && e.t < 0) continue;
+    if (player.dead <= 0 && hit({ x: player.x, y: player.y, w: player.w, h: player.h }, e)) { playerDie(); if (e.k !== 'hauler' && e.k !== 'barge') { e.hp -= 5; if (e.hp <= 0 && !e.dead) { e.dead = true; killEnemy(e); } } }
   }
   pBullets = pBullets.filter(b => !b.dead);
-  enemies = enemies.filter(e => !e.dead && e.x > -200);
+  enemies = enemies.filter(e => !e.dead && (e.x > -200 || e.k === 'gunboat'));
+  enemies = enemies.filter(e => !(e.k === 'gunboat' && e.x > W + 160));
+  // laser fences: beam between paired nodes, cycling on/off
+  for (const e of enemies) if (e.k === 'node' && e.top) {
+    e.ph += dt; const cyc = e.ph % 2.6; e.beam = !e.pair.dead && enemies.includes(e.pair) ? (cyc < 1.3 ? 2 : cyc < 1.75 ? 1 : 0) : 0; // 2 = live, 1 = warming
+    if (e.beam === 2 && player.dead <= 0 && Math.abs(player.x - e.x) < 9 && player.y > e.y && player.y < e.pair.y) playerDie();
+  }
 
   // boss
   if (boss) updateBoss(dt);
@@ -583,8 +807,41 @@ function update(dt) {
   if (shake > 0) shake -= dt;
 }
 
+// THE REFINERY: two rotating turret arms spray spirals; the reactor iris on its nose opens to expose the core.
+const REF_ARMS = [[46, -88], [4, 90]], ARM_LEN = 58;
+function refArm(b, i) { const [px, py] = REF_ARMS[i], a = b.ang * (i ? -1 : 1) + i * Math.PI / 2; return { px: b.x + px, py: b.y + py, a }; }
+function updateRefinery(dt) {
+  const b = boss, D = DIFF[difficulty];
+  b.t += dt;
+  b.x = Math.max(W - 230, b.x - 70 * dt);
+  b.y = H / 2 + Math.sin(b.t * 0.6) * (b.phase === 1 ? 70 : 105);
+  b.ang += dt * (b.phase === 1 ? 1.0 : 1.6);
+  const cyc = b.t % 5.5, wasOpen = b.open; b.open = cyc > 3.1;
+  if (b.phase === 1 && b.hp < b.max * 0.5) { b.phase = 2; sfx.warn(); popups.push({ x: W / 2, y: H / 2, txt: 'REFINERY OVERHEATING', t: 2, c: RED }); }
+  const live = b.x < W - 60;
+  b.acool -= dt;
+  if (b.acool <= 0 && live) { // arm tips fire outward: rotating spiral
+    for (let i = 0; i < 2; i++) { const A = refArm(b, i); for (const sgn of [1, -1]) { const a = A.a + (sgn < 0 ? Math.PI : 0), tx = A.px + Math.cos(a) * ARM_LEN, ty = A.py + Math.sin(a) * ARM_LEN; eBullets.push({ x: tx, y: ty, vx: Math.cos(a) * 165 * D.bs, vy: Math.sin(a) * 165 * D.bs, w: 8, h: 8 }); } }
+    b.acool = (b.phase === 1 ? 0.62 : 0.46) / D.fr;
+  }
+  b.cool -= dt;
+  if (!wasOpen && b.open && live) { for (let q = -2; q <= 2; q++) enemyShoot(b.x - 160, b.y + 1, 1.15, q * 0.12); } // iris opening blast
+  if (b.cool <= 0 && live) { enemyShoot(b.x - 30, b.y + 60, 1.3); enemyShoot(b.x - 30, b.y - 50, 1.3); b.cool = 1.7 / D.fr; }
+  if (b.phase === 2) { b.mcool -= dt; if (b.mcool <= 0 && live) { enemies.push({ k: 'mine', x: b.x - 60, y: clamp(b.y + rand(-120, 120), 90, H - 90), y0: 0, w: 24, h: 24, hp: 2 * D.hp, arm: 0, red: false, sc: 60, ph: rand(0, 6) }); const m = enemies[enemies.length - 1]; m.y0 = m.y; b.mcool = 3.4 / D.fr; } }
+  const core = { x: b.x - 144, y: b.y + 1, w: 54, h: 62 };
+  const body = { x: b.x + 20, y: b.y, w: 360, h: 140 };
+  for (const p of pBullets) {
+    if (p.dead) continue;
+    if (b.open && hit(p, core)) { b.hp -= p.dmg; b.flash = 0.05; p.dead = true; score += 10; }
+    else if (hit(p, body)) { p.dead = true; explode(p.x, p.y, 2, '#888', 60); }
+  }
+  if (b.flash > 0) b.flash -= dt;
+  if (player.dead <= 0 && hit({ x: player.x, y: player.y, w: player.w, h: player.h }, body)) playerDie();
+  if (b.hp <= 0) { b.dying = 2.8; score += 25000; eBullets.length = 0; }
+}
 function updateBoss(dt) {
   const b = boss, D = DIFF[difficulty];
+  if (b.kind === 'refinery' && !(b.dying > 0)) return updateRefinery(dt);
   if (b.dying > 0) {
     b.dying -= dt; if (Math.random() < 0.4) { explode(b.x + rand(-90, 90), b.y + rand(-80, 80), 20, Math.random() < 0.5 ? RED : MAG, 300); sfx.boom(); shake = 0.3; }
     if (b.dying <= 0) { explode(b.x, b.y, 200, '#fff', 600); sfx.big(); boss = null; levelClear(); }
@@ -617,6 +874,8 @@ function updateBoss(dt) {
 
 let clearInfo = null;
 function levelClear() {
+  if (level === 2) return levelClear2();
+  unlockLevel(2);
   hiScore = Math.max(hiScore, score + lives * 5000);
   score += lives * 5000;
   const secs = runMs / 1000;
@@ -626,6 +885,22 @@ function levelClear() {
   setTimeout(() => playClip('clip3', 'EPISODE 1 // FIRST RUN — THE DROP', () => { clearInfo.ready = true; clearInfo.t = 0; }), 900);
   // Hook for the Base44 hub: it listens for this message to unlock Episode 1.
   try { window.parent.postMessage({ type: 'CHRONO_LEVEL_CLEARED', level: 1, score, timeMs: Math.round(runMs), difficulty: DIFF[difficulty].n }, '*'); } catch (e) {}
+}
+
+function levelClear2() {
+  hiScore = Math.max(hiScore, score + lives * 5000);
+  score += lives * 5000;
+  const secs = runMs / 1000;
+  const rank = (lives >= 3 && secs < 140) ? 'S' : lives >= 2 ? 'A' : lives >= 1 ? 'B' : 'C';
+  clearInfo = { score, timeMs: Math.round(runMs), rank, shards, t: 0, ready: false, level: 2 };
+  scene = 'clear';
+  setTimeout(() => { clearInfo.ready = true; clearInfo.t = 0; }, 1400); // no clip for Episode 2 yet
+  try { window.parent.postMessage({ type: 'CHRONO_LEVEL_CLEARED', level: 2, score, timeMs: Math.round(runMs), difficulty: DIFF[difficulty].n }, '*'); } catch (e) {}
+}
+function startNextLevel() { // Level 1 clear -> warp straight into Level 2, carrying the run
+  unlockLevel(2); selLevel = 2;
+  carry = { score: clearInfo ? clearInfo.score : score, lives: Math.max(1, lives), thrust: player ? player.thrust : 0, seeker: player ? player.seeker : false, mode: player ? player.mode : 'single', drones: drones ? drones.length : 0 };
+  scene = 'warp'; warpT = 0; sfx.power();
 }
 
 // ---------- Draw ----------
@@ -661,7 +936,82 @@ function drawShip(x, y, blink) {
   ctx.lineTo(x - 14, y + 4); ctx.lineTo(x - 18, y + 16); ctx.lineTo(x - 6, y + 10); ctx.closePath(); ctx.fill(); ctx.stroke();
   ctx.fillStyle = MAG; ctx.fillRect(x + 2, y - 2, 8, 3);
 }
+const tintCache = {};
+function tinted(key, im, color, a) { // cached recoloured copy of a sprite
+  if (tintCache[key]) return tintCache[key];
+  if (!ready(im)) return null;
+  const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; const x = c.getContext('2d');
+  x.drawImage(im, 0, 0); x.globalCompositeOperation = 'source-atop'; x.globalAlpha = a; x.fillStyle = color; x.fillRect(0, 0, c.width, c.height);
+  c.complete = true; c.naturalWidth = c.width; tintCache[key] = c; return c;
+}
+function drawEnemy2(e) { // Level 2 enemy types; returns true when drawn
+  const fl = e.flash > 0;
+  if (e.k === 'aster') {
+    ctx.save(); ctx.translate(e.x, e.y); ctx.rotate(e.rot);
+    const im = tinted('rock_dark', IMG.rock, '#2a1a10', 0.35);
+    if (im) sprite(im, 0, 0, e.r * 2.3, e.r * 1.75, fl);
+    else { ctx.fillStyle = '#2a2230'; ctx.beginPath(); ctx.arc(0, 0, e.r, 0, 7); ctx.fill(); }
+    // chrono crystal veins glinting in the rock
+    ctx.globalCompositeOperation = 'lighter'; const tm = performance.now() / 1000;
+    for (let i = 0; i < 3; i++) { const a = e.gl + i * 2.1, rr = e.r * 0.45; ctx.globalAlpha = 0.45 + 0.4 * Math.sin(tm * 3 + i + e.gl); ctx.fillStyle = TEAL; ctx.fillRect(Math.cos(a) * rr - 2, Math.sin(a) * rr - 2, 4, 4); }
+    ctx.restore(); if (e.red) redAura(e.x, e.y, e.r * 1.3); return true;
+  }
+  if (e.k === 'miner') {
+    ctx.save(); ctx.translate(e.x, e.y); const a = Math.atan2(e.vy, e.vx) - Math.PI; ctx.rotate(clamp(a > Math.PI ? a - 2 * Math.PI : a < -Math.PI ? a + 2 * Math.PI : a, -0.6, 0.6));
+    if (ready(IMG.miner)) sprite(IMG.miner, 0, 0, 48, 29, fl);
+    else { ctx.fillStyle = '#3a3a40'; ctx.beginPath(); ctx.arc(0, 0, 12, 0, 7); ctx.fill(); }
+    ctx.globalCompositeOperation = 'lighter'; glow('#ffb347', 12); ctx.fillStyle = '#ffcf7a'; ctx.beginPath(); ctx.arc(-1, 0, 2.5, 0, 7); ctx.fill(); noGlow();
+    ctx.restore(); return true;
+  }
+  if (e.k === 'gunboat') {
+    if (e.t < 0) { // incoming-from-behind warning
+      if (Math.floor(e.t * 8) % 2) { glow(RED, 14); ctx.fillStyle = RED; ctx.beginPath(); ctx.moveTo(8, e.y0); ctx.lineTo(26, e.y0 - 12); ctx.lineTo(26, e.y0 + 12); ctx.fill(); ctx.font = 'bold 12px monospace'; ctx.fillText('BEHIND', 32, e.y0 + 4); noGlow(); }
+      return true;
+    }
+    flame(e.x - 50, e.y - 12, 26 + Math.random() * 10, MAG, 5); flame(e.x - 50, e.y + 8, 22 + Math.random() * 10, MAG, 4);
+    if (ready(IMG.gunboat)) sprite(IMG.gunboat, e.x, e.y, 112, 48, fl);
+    else { ctx.fillStyle = '#222'; ctx.fillRect(e.x - 48, e.y - 16, 96, 32); }
+    if (e.red) redAura(e.x, e.y, 40); return true;
+  }
+  if (e.k === 'mine') {
+    const tm = performance.now() / 1000, blink = e.arm ? Math.floor(tm * 16) % 2 : Math.sin(tm * 4 + e.ph) > 0.6;
+    ctx.save(); ctx.translate(e.x, e.y); ctx.rotate(tm * 0.8 + e.ph);
+    ctx.fillStyle = fl ? '#fff' : '#1c1a24'; ctx.strokeStyle = '#6a6478'; ctx.lineWidth = 2;
+    for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; ctx.beginPath(); ctx.moveTo(Math.cos(a) * 8, Math.sin(a) * 8); ctx.lineTo(Math.cos(a) * 15, Math.sin(a) * 15); ctx.stroke(); }
+    ctx.beginPath(); ctx.arc(0, 0, 10, 0, 7); ctx.fill(); ctx.stroke();
+    glow(RED, blink ? 18 : 4); ctx.fillStyle = blink ? '#ff6060' : '#501010'; ctx.beginPath(); ctx.arc(0, 0, 4, 0, 7); ctx.fill(); noGlow();
+    ctx.restore();
+    if (e.arm) { ctx.strokeStyle = 'rgba(255,60,60,0.5)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(e.x, e.y, 95 * (1 - e.arm / 0.6), 0, 7); ctx.stroke(); }
+    return true;
+  }
+  if (e.k === 'node') {
+    if (e.top && e.beam) { // beam to partner
+      const y0 = e.y + 10, y1 = e.pair.y - 10;
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      if (e.beam === 2) { glow(MAG, 20); ctx.fillStyle = 'rgba(255,47,160,0.55)'; ctx.fillRect(e.x - 5, y0, 10, y1 - y0); ctx.fillStyle = '#fff'; ctx.fillRect(e.x - 1.5, y0, 3, y1 - y0); }
+      else if (Math.floor(performance.now() / 60) % 2) { ctx.fillStyle = 'rgba(255,47,160,0.25)'; ctx.fillRect(e.x - 1, y0, 2, y1 - y0); }
+      noGlow(); ctx.restore();
+    }
+    ctx.save(); ctx.translate(e.x, e.y); if (e.top) ctx.scale(1, -1);
+    ctx.fillStyle = fl ? '#fff' : '#22202a'; ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(-14, 14); ctx.lineTo(-9, -6); ctx.lineTo(9, -6); ctx.lineTo(14, 14); ctx.closePath(); ctx.fill(); ctx.stroke();
+    glow(MAG, 14); ctx.fillStyle = MAG; ctx.fillRect(-4, -12, 8, 7); noGlow();
+    ctx.restore(); return true;
+  }
+  if (e.k === 'barge') {
+    flame(e.x + 98, e.y - 22, -30 - Math.random() * 10, '#ffb347', 6); flame(e.x + 98, e.y + 22, -30 - Math.random() * 10, '#ffb347', 6);
+    const im = tinted('hauler_ore', IMG.hauler, '#ff8a1a', 0.22);
+    if (im) sprite(im, e.x, e.y, 220, 91, fl); else { ctx.fillStyle = '#332'; ctx.fillRect(e.x - 100, e.y - 36, 200, 72); }
+    // crusher jaws at the nose
+    const j = 10 + Math.abs(Math.sin(e.t * 4)) * 12; ctx.fillStyle = '#3a3a44'; ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 2;
+    for (const sg of [-1, 1]) { ctx.beginPath(); ctx.moveTo(e.x - 100, e.y + sg * 4); ctx.lineTo(e.x - 132, e.y + sg * j); ctx.lineTo(e.x - 100, e.y + sg * (j + 14)); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+    ctx.fillStyle = '#300'; ctx.fillRect(e.x - 75, e.y - 60, 150, 5); ctx.fillStyle = '#ffb347'; ctx.fillRect(e.x - 75, e.y - 60, 150 * Math.max(0, e.hp / e.max), 5);
+    return true;
+  }
+  return false;
+}
 function drawEnemy(e) {
+  if (level === 2 && drawEnemy2(e)) return;
   const fl = e.flash > 0;
   if (e.k === 'fighter' && ready(IMG.fighter)) { flame(e.x + 34, e.y, -14 - Math.random() * 6, '#ffb03b', 3); sprite(IMG.fighter, e.x, e.y, 72, 31, fl); if (e.red) redAura(e.x, e.y, 30); return; }
   if (e.k === 'dart' && ready(IMG.dart)) { flame(e.x + 34, e.y, -22 - Math.random() * 10, RED, 3); sprite(IMG.dart, e.x, e.y, 76, 12, fl); if (e.red) redAura(e.x, e.y, 26); return; }
@@ -702,8 +1052,35 @@ function redAura(x, y, r) {
   ctx.save(); ctx.globalCompositeOperation = 'lighter'; const g = ctx.createRadialGradient(x, y, 0, x, y, r);
   g.addColorStop(0, 'rgba(255,40,40,0.35)'); g.addColorStop(1, 'rgba(255,40,40,0)'); ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2); ctx.restore();
 }
+function drawRefinery() {
+  const b = boss, sh = b.dying > 0 ? rand(-3, 3) : 0, bx = b.x + sh;
+  flame(bx + 200, b.y - 22, -44 - Math.random() * 14, TEAL, 8); flame(bx + 200, b.y + 20, -44 - Math.random() * 14, TEAL, 8);
+  if (ready(IMG.refinery)) sprite(IMG.refinery, bx, b.y, 400, 198, b.flash > 0);
+  else { ctx.fillStyle = '#1a1820'; ctx.fillRect(bx - 200, b.y - 70, 400, 140); }
+  // turret arms mounted on the hull
+  for (let i = 0; i < 2; i++) {
+    const A = refArm(b, i);
+    ctx.save(); ctx.translate(A.px + sh, A.py); ctx.rotate(A.a);
+    ctx.fillStyle = '#2b2d36'; ctx.strokeStyle = '#555a68'; ctx.lineWidth = 2; ctx.fillRect(-ARM_LEN, -6, ARM_LEN * 2, 12); ctx.strokeRect(-ARM_LEN, -6, ARM_LEN * 2, 12);
+    ctx.fillStyle = '#ffb347'; for (let k = -ARM_LEN + 10; k < ARM_LEN - 10; k += 16) ctx.fillRect(k, -2, 7, 4);
+    for (const sg of [1, -1]) { ctx.fillStyle = '#1b1c24'; ctx.beginPath(); ctx.arc(sg * ARM_LEN, 0, 11, 0, 7); ctx.fill(); ctx.stroke(); glow(MAG, 14); ctx.fillStyle = MAG; ctx.fillRect(sg * ARM_LEN + (sg > 0 ? 6 : -14), -3, 8, 6); noGlow(); }
+    ctx.fillStyle = '#3a3d4a'; ctx.beginPath(); ctx.arc(0, 0, 14, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+  if (b.phase === 2) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.25 + 0.15 * Math.sin(b.t * 10); const g = ctx.createRadialGradient(bx + 60, b.y - 70, 0, bx + 60, b.y - 70, 90); g.addColorStop(0, 'rgba(255,120,30,0.8)'); g.addColorStop(1, 'rgba(255,40,0,0)'); ctx.fillStyle = g; ctx.fillRect(bx - 30, b.y - 160, 180, 180); ctx.restore(); }
+  const cx = bx - 144, cy = b.y + 1;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  if (b.open) { const r = 30 + Math.sin(b.t * 18) * 4, g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * 2.2); g.addColorStop(0, 'rgba(255,255,255,0.95)'); g.addColorStop(0.25, 'rgba(255,47,160,0.85)'); g.addColorStop(1, 'rgba(255,0,80,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r * 2.2, 0, 7); ctx.fill(); }
+  ctx.restore();
+  if (!b.open) { // closed iris shutter
+    const cyc = b.t % 5.5, warn = cyc > 2.6; ctx.fillStyle = 'rgba(14,12,18,0.93)'; ctx.beginPath(); ctx.arc(cx, cy, 30, 0, 7); ctx.fill();
+    ctx.strokeStyle = warn && Math.floor(b.t * 10) % 2 ? MAG : '#4a4756'; ctx.lineWidth = 2;
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 - b.t * 0.6; ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * 6, cy + Math.sin(a) * 6); ctx.lineTo(cx + Math.cos(a + 0.9) * 30, cy + Math.sin(a + 0.9) * 30); ctx.stroke(); }
+  }
+}
 function drawBoss() {
   const b = boss;
+  if (b.kind === 'refinery') return drawRefinery();
   if (ready(IMG.boss)) {
     const sh = b.dying > 0 ? rand(-3, 3) : 0;
     for (const dy of [-38, 0, 38]) flame(b.x + 178, b.y + dy, -40 - Math.random() * 14, MAG, 7);
@@ -743,6 +1120,8 @@ function drawHUD() {
     ctx.fillText(n, mx + i * mw + (mw - 4) / 2, my + 17); ctx.textAlign = 'left';
   });
   if (player.shield > 0) { ctx.fillStyle = MAG; ctx.font = '12px monospace'; ctx.fillText('SHIELD ' + player.shield, mx, my - 6); }
+  if (launchT >= LAUNCH + 1.2) drawPilot(36, H - 22, 14, true, 0.9);
+  if (level > 1) { ctx.fillStyle = '#8a93a8'; ctx.font = 'bold 12px monospace'; ctx.fillText('LV2 · DUST BELT', 20, 68); }
   // buttons
   ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.globalAlpha = 0.6;
   ctx.beginPath(); ctx.arc(PAUSE_BTN.x, PAUSE_BTN.y, PAUSE_BTN.r, 0, 7); ctx.stroke(); ctx.fillStyle = '#fff'; ctx.fillRect(PAUSE_BTN.x - 7, PAUSE_BTN.y - 8, 5, 16); ctx.fillRect(PAUSE_BTN.x + 2, PAUSE_BTN.y - 8, 5, 16);
@@ -755,7 +1134,7 @@ function drawHUD() {
   ctx.globalAlpha = 1;
   if (boss) {
     ctx.fillStyle = '#300'; ctx.fillRect(W / 2 - 200, 60, 400, 8); ctx.fillStyle = RED; ctx.fillRect(W / 2 - 200, 60, 400 * Math.max(0, boss.hp / boss.max), 8);
-    ctx.fillStyle = '#fff'; ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center'; ctx.fillText('THE CUSTOMS WARDEN', W / 2, 54); ctx.textAlign = 'left';
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center'; ctx.fillText(LV[level].boss, W / 2, 54); ctx.textAlign = 'left';
   }
 }
 const fmtTime = ms => { const s = ms / 1000; return String(Math.floor(s / 60)).padStart(2, '0') + ':' + (s % 60).toFixed(2).padStart(5, '0'); };
@@ -773,8 +1152,16 @@ function drawScanlines() {
 }
 
 // title layout buttons
-const TB = { play: { x: W / 2, y: 340, w: 220, h: 44 }, diff: { x: W / 2, y: 386, w: 220, h: 36 } };
-const CB = { watch: { x: W / 2 - 130, y: 470, w: 220, h: 42 }, again: { x: W / 2 + 130, y: 470, w: 220, h: 42 } };
+const TB = { play: { x: W / 2, y: 340, w: 220, h: 44 }, diff: { x: W / 2, y: 386, w: 220, h: 36 }, level: { x: W / 2, y: 428, w: 360, h: 34 } };
+const CB = { watch: { x: W / 2 - 240, y: 470, w: 210, h: 42 }, again: { x: W / 2, y: 470, w: 210, h: 42 }, next: { x: W / 2 + 240, y: 470, w: 210, h: 42 } };
+const CB2 = { again: { x: W / 2 - 130, y: 470, w: 220, h: 42 }, title: { x: W / 2 + 130, y: 470, w: 220, h: 42 } };
+function cycleLevel(d) {
+  const n = ((selLevel - 1 + d + MAX_LEVEL) % MAX_LEVEL) + 1;
+  if (!levelOpen(n)) { toast = { txt: 'LEVEL ' + n + ' LOCKED — CLEAR LEVEL ' + (n - 1) + ' TO UNLOCK', t: 2 }; sfx.hit(); return; }
+  selLevel = n; sfx.pick();
+}
+const BRIEF = { 2: ['THE DUST BELT.', 'Beyond Ceres-9 the rocks hide the money.', '', 'The cartel cooks chrono crystals', 'on refinery rigs bolted into asteroids.', '', 'Get in. Find the Refinery.', 'Shut it down.'] };
+let briefLevel = 2;
 const inBtn = (p, b) => Math.abs(p.x - b.x) < b.w / 2 && Math.abs(p.y - b.y) < b.h / 2;
 function btn(b, label, hl) {
   ctx.fillStyle = hl ? TEAL : 'rgba(5,5,15,0.7)'; glow(TEAL, 14); ctx.strokeStyle = TEAL; ctx.lineWidth = 2;
@@ -842,7 +1229,11 @@ function gestureKick() {
 }
 window.addEventListener('touchend', gestureKick, { passive: true });
 window.addEventListener('click', gestureKick);
-function startIntro() { goFullscreen(); audioInit(); scene = 'intro'; playClip('clip1', 'EPISODE 1 // FIRST RUN', () => newGame()); }
+function startIntro() {
+  goFullscreen(); audioInit();
+  if (selLevel === 2 && levelOpen(2)) { briefLevel = 2; crawlT = 0; level = 2; scene = 'crawl'; return; } // Level 2: mission brief -> hangar launch
+  selLevel = 1; scene = 'intro'; playClip('clip1', 'EPISODE 1 // FIRST RUN', () => newGame(1));
+}
 { const v = document.getElementById('ep1'), c = document.getElementById('epclose');
   if (v && v.addEventListener) {
     v.addEventListener('ended', endClip);
@@ -852,12 +1243,19 @@ function startIntro() { goFullscreen(); audioInit(); scene = 'intro'; playClip('
 function onTap(p) {
   if (scene === 'title') {
     if (inBtn(p, TB.diff)) { difficulty = (difficulty + 1) % 3; return; }
+    if (inBtn(p, TB.level)) { cycleLevel(1); return; }
     startIntro();
-  } else if (scene === 'crawl') newGame();
-  else if (scene === 'over' && !inCut) { scene = 'title'; }
+  } else if (scene === 'crawl') { if (crawlT > 0.4) newGame(briefLevel); }
+  else if (scene === 'over' && !inCut) { selLevel = level; scene = 'title'; }
   else if (scene === 'clear' && clearInfo.ready && clearInfo.t > 1.5) {
+    if (clearInfo.level === 2) {
+      if (inBtn(p, CB2.again)) newGame(2);
+      else if (inBtn(p, CB2.title)) { selLevel = 2; scene = 'title'; }
+      return;
+    }
     if (inBtn(p, CB.watch)) playClip('clip3', 'EPISODE 1 // FIRST RUN — THE DROP', null);
-    else if (inBtn(p, CB.again)) newGame();
+    else if (inBtn(p, CB.again)) newGame(1);
+    else if (inBtn(p, CB.next)) startNextLevel();
   }
 }
 function onAnyPress() {
@@ -866,12 +1264,18 @@ function onAnyPress() {
 window.addEventListener('keydown', e => {
   if (scene === 'title') {
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') difficulty = (difficulty + (e.key === 'ArrowRight' ? 1 : 2)) % 3;
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') cycleLevel(e.key === 'ArrowDown' ? 1 : -1);
     else if (e.key === 'Enter' || e.key === ' ') startIntro();
   } else if (inCut && (e.key === 'Escape' || e.key === 'Enter')) { endClip();
-  } else if (scene === 'crawl' && (e.key === 'Enter' || e.key === ' ')) newGame();
-  else if (scene === 'over' && (e.key === 'Enter' || e.key === ' ')) scene = 'title';
+  } else if (scene === 'crawl' && crawlT > 0.4 && (e.key === 'Enter' || e.key === ' ')) newGame(briefLevel);
+  else if (scene === 'over' && (e.key === 'Enter' || e.key === ' ')) { selLevel = level; scene = 'title'; }
+  else if (scene === 'clear' && clearInfo.ready && clearInfo.t > 1.5 && clearInfo.level === 2) {
+    if (e.key === 'Enter' || e.key === 'r' || e.key === 'R') newGame(2);
+    else if (e.key === 't' || e.key === 'T' || e.key === 'Escape') { selLevel = 2; scene = 'title'; }
+  }
   else if (scene === 'clear' && clearInfo.ready && clearInfo.t > 1.5 && (e.key === 'v' || e.key === 'V')) playClip('clip3', 'EPISODE 1 // FIRST RUN — THE DROP', null);
-  else if (scene === 'clear' && clearInfo.ready && clearInfo.t > 1.5 && (e.key === 'Enter' || e.key === 'r' || e.key === 'R')) startIntro();
+  else if (scene === 'clear' && clearInfo.ready && clearInfo.t > 1.5 && (e.key === 'Enter' || e.key === 'n' || e.key === 'N')) startNextLevel();
+  else if (scene === 'clear' && clearInfo.ready && clearInfo.t > 1.5 && (e.key === 'r' || e.key === 'R')) { selLevel = 1; startIntro(); }
 });
 
 function draw(dt) {
@@ -881,27 +1285,32 @@ function draw(dt) {
     ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); drawCover(imgTitle, 0.85);
     ctx.fillStyle = 'rgba(0,0,10,0.28)'; ctx.fillRect(0, 0, W, H);
     centerText('CHRONO·EMPIRE', 190, 64, '#fff', MAG);
-    centerText('SEASON ZERO // LEVEL 1: CERES-9 SMUGGLING LANES', 236, 16, TEAL, TEAL);
+    centerText('SEASON ZERO // LEVEL ' + selLevel + ': ' + LV[selLevel].name, 236, 16, TEAL, TEAL);
     { const tt = performance.now() / 1000; drawShip(W / 2 + Math.sin(tt * 0.8) * 30, 282 + Math.sin(tt * 1.6) * 5, false); }
     btn(TB.play, 'PLAY', Math.floor(performance.now() / 500) % 2);
     btn(TB.diff, '◀ ' + DIFF[difficulty].n + ' ▶', false);
+    btn(TB.level, '▲ LEVEL ' + selLevel + ': ' + LV[selLevel].short + ' ▼', false);
+    { ctx.font = 'bold 11px monospace'; ctx.textAlign = 'left'; let lx = TB.level.x + TB.level.w / 2 + 12;
+      for (let n = 1; n <= MAX_LEVEL; n++) { const open = levelOpen(n); ctx.fillStyle = n === selLevel ? TEAL : open ? '#cff' : '#666'; ctx.fillText((open ? 'L' + n : 'L' + n + ' 🔒'), lx, TB.level.y + 4); lx += open ? 28 : 52; } }
     ctx.fillStyle = '#aaa'; ctx.font = '13px monospace'; ctx.textAlign = 'center';
-    ctx.fillText('Move: Arrows/WASD · Fire: Space (hold) · Chrono power-up: Shift/K · Pause: P · Mute: M', W / 2, 450);
-    ctx.fillText('Phone: drag to fly (auto-fire) · tap CHRONO to power up', W / 2, 470);
+    ctx.fillText('Move: Arrows/WASD · Fire: Space (hold) · Chrono power-up: Shift/K · Level: ▲▼ · Pause: P · Mute: M', W / 2, 466);
+    ctx.fillText('Phone: drag to fly (auto-fire) · tap CHRONO to power up', W / 2, 484);
+    if (pilotImg || pilotName) drawPilot(70, 80, 30, true);
     ctx.fillStyle = '#777'; ctx.fillText('18+ · Original IP · Prototype build', W / 2, 520); ctx.textAlign = 'left';
   } else if (scene === 'crawl') {
-    crawlT += dt; drawBackground(dt * 0.3);
+    level = briefLevel; crawlT += dt; drawBackground(dt * 0.3);
     ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, 0, W, H);
-    const lines = ['CERES-9.', 'The empire runs on chrono.', '', 'Your first run:', 'get the cargo through the lanes.', '', 'Collect chrono shards. Fill the meter.', 'Spend it before it spends you.'];
+    const lines = BRIEF[briefLevel] || ['CERES-9.', 'The empire runs on chrono.', '', 'Your first run:', 'get the cargo through the lanes.', '', 'Collect chrono shards. Fill the meter.', 'Spend it before it spends you.'];
     lines.forEach((l, i) => { const a = clamp(crawlT * 1.5 - i * 0.4, 0, 1); ctx.globalAlpha = a; centerText(l, 150 + i * 34, i === 0 ? 30 : 20, i === 0 ? MAG : '#fff', i === 0 ? MAG : TEAL); });
     ctx.globalAlpha = 1; if (crawlT > 2) centerText('[ tap / press to launch ]', 470, 16, TEAL);
-    if (crawlT > 9) newGame();
+    if (crawlT > 9) newGame(briefLevel);
   } else if (scene === 'play' || scene === 'over') {
     drawBackground(paused || scene === 'over' ? 0 : dt);
     for (const k of pickups) { glow(TEAL, 20); const s = 9 + Math.sin(k.t * 8) * 2; ctx.fillStyle = `hsl(${(k.t * 200) % 360},100%,70%)`; ctx.beginPath(); ctx.moveTo(k.x, k.y - s); ctx.lineTo(k.x + s * 0.7, k.y); ctx.lineTo(k.x, k.y + s); ctx.lineTo(k.x - s * 0.7, k.y); ctx.fill(); noGlow(); }
     for (const e of enemies) drawEnemy(e);
     if (boss) drawBoss();
-    if (launchT < LAUNCH + 2) drawHangar(launchT);
+    if (launchT < LAUNCH + 2 && !noHangar) drawHangar(launchT);
+    if (launchT < LAUNCH + 1.2) drawPilot(70, H / 2 + 132, 32, true, clamp(LAUNCH + 1.2 - launchT, 0, 1));
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
     for (const b of pBullets) { glow(TEAL, 10); ctx.fillStyle = b.k === 'beam' ? TEAL : b.k === 'seek' ? '#ffd23b' : '#dff'; ctx.fillRect(b.x - b.w / 2, b.y - b.h / 2, b.w, b.h); }
     noGlow(); ctx.restore();
@@ -922,12 +1331,38 @@ function draw(dt) {
     ctx.globalAlpha = 1;
     for (const q of popups) { ctx.globalAlpha = clamp(q.t * 2, 0, 1); ctx.fillStyle = q.c; ctx.font = 'bold 14px monospace'; ctx.textAlign = 'center'; ctx.fillText(q.txt, q.x, q.y); ctx.textAlign = 'left'; }
     ctx.globalAlpha = 1;
-    if (warnT > 0 && Math.floor(warnT * 4) % 2) { ctx.fillStyle = 'rgba(255,0,40,0.18)'; ctx.fillRect(0, H / 2 - 50, W, 100); centerText('⚠ WARNING ⚠  CUSTOMS WARSHIP APPROACHING', H / 2 + 10, 26, '#fff', RED); }
+    if (warnT > 0 && Math.floor(warnT * 4) % 2) { ctx.fillStyle = 'rgba(255,0,40,0.18)'; ctx.fillRect(0, H / 2 - 50, W, 100); centerText('⚠ WARNING ⚠  ' + LV[level].warn, H / 2 + 10, 26, '#fff', RED); }
     drawHUD();
     if (paused) { ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, 0, W, H); centerText('PAUSED', H / 2, 48); centerText('P / tap pause to resume', H / 2 + 40, 16, TEAL); }
     if (scene === 'over') { ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, 0, W, H); centerText('RUN FAILED', H / 2 - 30, 52, '#fff', RED); centerText('SCORE ' + score + '   TIME ' + fmtTime(runMs), H / 2 + 20, 18); centerText('[ tap / Enter to retry ]', H / 2 + 70, 16, TEAL); }
   } else if (scene === 'intro') {
     ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  } else if (scene === 'warp') {
+    warpT += dt; level = 2;
+    ctx.fillStyle = '#02030a'; ctx.fillRect(0, 0, W, H);
+    const k = clamp(warpT / 1.2, 0, 1), sp = 200 + 2600 * k * (warpT < 2.2 ? 1 : Math.max(0, 1 - (warpT - 2.2) / 0.6));
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    for (const s of stars) { s.x -= sp * s.z * dt; if (s.x < 0) { s.x = W; s.y = rand(0, H); } ctx.globalAlpha = 0.4 + 0.6 * s.z; ctx.fillStyle = s.z > 0.6 ? '#cfffff' : (s.z > 0.4 ? TEAL : MAG); ctx.fillRect(s.x, s.y, 2 + sp * s.z * 0.025, 1.5); }
+    ctx.restore(); ctx.globalAlpha = 1;
+    drawShip(220 + Math.sin(warpT * 3) * 6, H / 2, false);
+    ctx.globalAlpha = clamp(warpT * 1.5, 0, 1) * clamp((2.8 - warpT) * 2, 0, 1);
+    centerText('WARP → THE DUST BELT', H / 2 - 90, 30, '#fff', MAG);
+    centerText('LEVEL 2 · SCORE ' + (carry ? carry.score : score) + ' · LIVES ' + (carry ? carry.lives : lives), H / 2 + 100, 15, TEAL);
+    ctx.globalAlpha = Math.max(0, (warpT - 2.4) / 0.4); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
+    if (warpT > 2.8) { newGame(2, carry); carry = null; }
+  } else if (scene === 'clear' && clearInfo && clearInfo.level === 2) {
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+    if (clearInfo.ready) {
+      clearInfo.t += dt; const t = clearInfo.t, A = x => clamp(x, 0, 1);
+      drawBackground(dt * 0.25); ctx.fillStyle = 'rgba(0,0,8,' + (0.6 + 0.1 * Math.sin(t * 0.8)) + ')'; ctx.fillRect(0, 0, W, H);
+      ctx.globalAlpha = A(t * 0.8); centerText('THE REFINERY IS DOWN', 150, 26, '#fff', RED);
+      ctx.globalAlpha = A(t * 0.8 - 0.4); centerText('CHRONO·EMPIRE', 214, 54, '#fff', MAG);
+      ctx.globalAlpha = A(t * 0.8 - 0.9) * (0.75 + 0.25 * Math.sin(t * 3)); centerText('EPISODE 2 // COMING SOON', 282, 32, TEAL, TEAL);
+      ctx.globalAlpha = A(t - 1.5) * 0.85;
+      centerText(`LEVEL 2 CLEAR · SCORE ${clearInfo.score} · TIME ${fmtTime(clearInfo.timeMs)} · RANK ${clearInfo.rank}`, 380, 15, '#cff');
+      if (t > 1.5) { btn(CB2.again, 'PLAY AGAIN', true); btn(CB2.title, 'TITLE', false); }
+      ctx.globalAlpha = 1;
+    } else { centerText('LEVEL 2 CLEAR', H / 2, 40, '#fff', MAG); }
   } else if (scene === 'clear') {
     ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
     if (clearInfo.ready) {
@@ -941,7 +1376,7 @@ function draw(dt) {
       centerText('COMING SOON', 292, 30, '#fff', MAG);
       ctx.globalAlpha = A(t - 1.5) * 0.85;
       centerText(`LEVEL 1 CLEAR · SCORE ${clearInfo.score} · TIME ${fmtTime(clearInfo.timeMs)} · RANK ${clearInfo.rank}`, 380, 15, '#cff');
-      if (t > 1.5) { btn(CB.watch, '▶ REPLAY CLIP', false); btn(CB.again, 'PLAY AGAIN', true); }
+      if (t > 1.5) { btn(CB.watch, '▶ REPLAY CLIP', false); btn(CB.again, 'PLAY AGAIN', false); btn(CB.next, 'NEXT LEVEL ▶', Math.floor(t * 2) % 2 === 0); }
       ctx.globalAlpha = 1;
     }
   }

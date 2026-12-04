@@ -39,8 +39,33 @@ canvas{display:block;image-rendering:auto;background:#000}
 <div id="epbox"><div id="eptitle">EPISODE 1 // FIRST RUN — TRANSMISSION</div><video id="ep1" playsinline webkit-playsinline controls preload="auto"></video><button id="epclose">SKIP ▶▶</button></div>
 <div id="rotate">↻ Rotate your phone to landscape for the best run</div>
 <script>
-// CHRONO EMPIRE — Level 1: Ceres-9 Smuggling Lanes · Level 2: The Dust Belt (v13: mobile performance pass)
+// CHRONO EMPIRE — Level 1: Ceres-9 Smuggling Lanes · Level 2: The Dust Belt (v14: pause menu, HOME, hub stats events)
 // Vanilla Canvas prototype, structured to port to Phaser later.
+//
+// ===================== EMBED / postMessage API (v14) — full spec also in chrono/game/API.md =====================
+// Allowed parent origins: https://*.base44.app, https://*.base44.com, https://hypeotter.github.io
+// Incoming messages from other origins are ignored. Outgoing messages go to window.parent only when framed, never
+// with targetOrigin '*': target = last allowed origin that messaged us, else location.ancestorOrigins[0] if allowed,
+// else document.referrer's origin if allowed, else the message is dropped. CHRONO_READY is re-sent once to the first
+// allowed origin that messages us if it could not be delivered at boot.
+// Game -> parent:
+//   CHRONO_READY            {version:14}
+//   CHRONO_SHIP_APPLIED     {ok, name?}                                    (unchanged)
+//   CHRONO_PILOT_APPLIED    {ok, name}                                     (unchanged)
+//   CHRONO_RUN_START        {runId, level, difficulty, ship, pilot}        one per level attempt
+//   CHRONO_LEVEL_CLEARED    {runId, level, score, timeMs, difficulty, kills, deaths, livesLeft, bossTimeMs, ship, pilot}
+//   CHRONO_RUN_ENDED        {runId, level, result:'cleared'|'died'|'quit', score, timeMs, difficulty, kills, deaths, ship, pilot}
+//                           exactly once per runId (quit = HOME / RESTART LEVEL mid-run, or page closed mid-run)
+//   CHRONO_PROGRESS_APPLIED {ok, unlockedLevels:[1,..], bestScores:{"1":n,"2":n}}   reply to CHRONO_SET_PROGRESS
+//   CHRONO_GO_HOME          {}                                             HOME pressed (game also returns to its title)
+// Parent -> game:
+//   CHRONO_SET_SHIP     {image, name}                                      (unchanged)
+//   CHRONO_SET_PILOT    {image, name}                                      (unchanged)
+//   CHRONO_SET_PROGRESS {unlockedLevels:[1,2,..], bestScores:{"1":n,"2":n}} merged (union / max) into chrono_unlocked + chrono_best
+// difficulty = 'COURIER'|'RUNNER'|'KINGPIN'; timeMs/bossTimeMs = in-level play time (pauses/cutscenes excluded);
+// kills = enemies destroyed (boss counts 1); deaths = lives lost; ship = skin name or 'default'; pilot = callsign or ''.
+// NEXT LEVEL warp: Level 1 run ends 'cleared', Level 2 starts a new runId with the carried score.
+// ===============================================================================================================
 (() => {
 'use strict';
 const W = 960, H = 540;
@@ -174,6 +199,21 @@ const ready = im => im && im.complete && im.naturalWidth > 0;
 // Sources: ?ship=<https or data URL>, postMessage {type:'CHRONO_SET_SHIP', image, name} from the hub, or the last saved skin.
 const SHIP_ORIGINS = [/^https:\/\/([a-z0-9-]+\.)*base44\.app$/, /^https:\/\/([a-z0-9-]+\.)*base44\.com$/, /^https:\/\/hypeotter\.github\.io$/];
 let customShip = null, customShipName = '';
+// ---------- Parent (hub) messaging: never targetOrigin '*' ----------
+const allowedOrigin = o => typeof o === 'string' && SHIP_ORIGINS.some(re => re.test(o));
+const IN_FRAME = (() => { try { return window.parent && window.parent !== window; } catch (e) { return true; } })();
+let lastParentOrigin = null, readyDelivered = false;
+function parentOrigin() {
+  if (lastParentOrigin) return lastParentOrigin;
+  try { const ao = location.ancestorOrigins; if (ao && ao.length && allowedOrigin(ao[0])) return ao[0]; } catch (e) {}
+  try { const mt = /^(https:\/\/[^\/?#:]+)(?::443)?(?:[\/?#]|$)/i.exec(document.referrer || ''); if (mt) { const o = mt[1].toLowerCase(); if (allowedOrigin(o)) return o; } } catch (e) {}
+  return null;
+}
+function postParent(msg) {
+  if (!IN_FRAME) return false;
+  const o = parentOrigin(); if (!o) return false;
+  try { window.parent.postMessage(msg, o); return true; } catch (e) { return false; }
+}
 function keyShip(img) {
   // Fit to a 600x288 working canvas, remove the flat background (chroma key from corner colour), trim, return a canvas.
   const MW = 600, MH = 288, sc = Math.min(MW / img.naturalWidth, MH / img.naturalHeight, 1);
@@ -207,21 +247,24 @@ function setCustomShip(src, name, save) {
     customShip = keyShip(im); customShip.complete = true; customShip.naturalWidth = customShip.width;
     customShipName = (name || 'Custom ship').slice(0, 40);
     if (save && src.length < 3e6) { try { localStorage.setItem('chrono_ship', JSON.stringify({ src, name: customShipName })); } catch (e) {} }
-    try { window.parent.postMessage({ type: 'CHRONO_SHIP_APPLIED', ok: true, name: customShipName }, '*'); } catch (e) {}
+    postParent({ type: 'CHRONO_SHIP_APPLIED', ok: true, name: customShipName });
   };
-  im.onerror = () => { try { window.parent.postMessage({ type: 'CHRONO_SHIP_APPLIED', ok: false }, '*'); } catch (e) {} };
+  im.onerror = () => { postParent({ type: 'CHRONO_SHIP_APPLIED', ok: false }); };
   im.src = src;
 }
 window.addEventListener('message', ev => {
-  if (!SHIP_ORIGINS.some(re => re.test(ev.origin))) return;
+  if (!allowedOrigin(ev.origin)) return;
+  lastParentOrigin = ev.origin;
+  if (!readyDelivered) readyDelivered = postParent({ type: 'CHRONO_READY', version: 14 });
   const m = ev.data || {};
   if (m.type === 'CHRONO_SET_SHIP') setCustomShip(m.image, m.name, true);
   if (m.type === 'CHRONO_SET_PILOT') setPilot(m.image, m.name, true);
+  if (m.type === 'CHRONO_SET_PROGRESS') setProgress(m);
 });
 // ---------- Pilot portrait (cosmetic) ----------
 // Sources: ?pilot=<https or data URL>&callsign=NAME, postMessage {type:'CHRONO_SET_PILOT', image, name}, or the last saved pilot.
 let pilotImg = null, pilotName = '';
-function pilotReply(ok) { try { window.parent.postMessage({ type: 'CHRONO_PILOT_APPLIED', ok, name: pilotName }, '*'); } catch (e) {} }
+function pilotReply(ok) { postParent({ type: 'CHRONO_PILOT_APPLIED', ok, name: pilotName }); }
 function setPilot(src, name, save) {
   const nm = String(name || '').replace(/[^\w .'\-#]/g, '').slice(0, 16).toUpperCase();
   if (src === 'default') { pilotImg = null; pilotName = ''; try { localStorage.removeItem('chrono_pilot'); } catch (e) {} pilotReply(true); return; }
@@ -274,7 +317,7 @@ function drawPilotRaw(x, y, r, label, alpha) {
     if (cs) setPilot(null, cs, true);
     if (sv && sv.src) setPilot(sv.src, cs || sv.name, false); else if (sv && !cs) pilotName = sv.name || '';
   }
-  try { window.parent.postMessage({ type: 'CHRONO_READY', version: 12 }, '*'); } catch (e) {}
+  readyDelivered = postParent({ type: 'CHRONO_READY', version: 14 });
 }
 function shipSize() { // fit the skin inside a 120x50 box (hitbox unchanged)
   if (!customShip) return [104, 50];
@@ -339,7 +382,7 @@ function fallbackMusic() {
 function musicTick() { // fades music for mute / pause / cutscenes
   const on = !muted && !paused && !inCut;
   if (musicBus && actx) { const g = musicBus.gain, target = on ? MUSIC_VOL : 0; g.value += (target - g.value) * 0.08; }
-  if (musicEl) { musicEl.volume = on ? MUSIC_VOL : 0; }
+  if (musicEl) { musicEl.volume = on ? MUSIC_VOL : 0; if (on && musicEl.paused && !document.hidden) { try { const pr = musicEl.play(); if (pr && pr.catch) pr.catch(() => {}); } catch (e) {} } }
   if (actx && actx.state === 'suspended' && on) { try { actx.resume(); } catch (e) {} }
 }
 
@@ -351,7 +394,7 @@ window.addEventListener('keydown', e => {
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) e.preventDefault();
   if (!keys[e.key]) {
     if (e.key === 'Shift' || e.key === 'k' || e.key === 'K') activatePressed = true;
-    if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') { if (scene === 'play') paused = !paused; }
+    if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') { if (scene === 'play') { if (paused && pauseConfirm) pauseConfirm = false; else setPaused(!paused); } }
     if (e.key === '`') debug = !debug;
     if ((e.key === 'b' || e.key === 'B') && debug && scene === 'play' && !boss) { levelT = LV[level].bossT - 1; clearEnemies(); }
     if (e.key === 'm' || e.key === 'M') muted = !muted;
@@ -374,9 +417,10 @@ cv.addEventListener('touchstart', e => {
   e.preventDefault(); audioInit();
   for (const t of e.changedTouches) {
     const p = toGame(t);
-    if (scene === 'play' && Math.hypot(p.x - BTN.x, p.y - BTN.y) < BTN.r + 10) { activatePressed = true; continue; }
-    if (Math.hypot(p.x - PAUSE_BTN.x, p.y - PAUSE_BTN.y) < PAUSE_BTN.r + 8) { if (scene === 'play') paused = !paused; continue; }
+    if (Math.hypot(p.x - PAUSE_BTN.x, p.y - PAUSE_BTN.y) < PAUSE_BTN.r + 8) { if (scene === 'play') setPaused(!paused); continue; }
     if (Math.hypot(p.x - MUTE_BTN.x, p.y - MUTE_BTN.y) < MUTE_BTN.r + 8) { muted = !muted; continue; }
+    if (scene === 'play' && paused) { onPauseTap(p); continue; }
+    if (scene === 'play' && Math.hypot(p.x - BTN.x, p.y - BTN.y) < BTN.r + 10) { activatePressed = true; continue; }
     if (scene !== 'play') { onTap(p); continue; }
     if (touch.id === null) { touch.id = t.identifier; touch.lx = p.x; touch.ly = p.y; touch.active = true; }
   }
@@ -391,8 +435,9 @@ const endTouch = e => { for (const t of e.changedTouches) if (t.identifier === t
 cv.addEventListener('touchend', endTouch); cv.addEventListener('touchcancel', endTouch);
 cv.addEventListener('mousedown', e => {
   audioInit(); const p = toGame(e);
-  if (Math.hypot(p.x - PAUSE_BTN.x, p.y - PAUSE_BTN.y) < PAUSE_BTN.r + 8) { if (scene === 'play') paused = !paused; return; }
+  if (Math.hypot(p.x - PAUSE_BTN.x, p.y - PAUSE_BTN.y) < PAUSE_BTN.r + 8) { if (scene === 'play') setPaused(!paused); return; }
   if (Math.hypot(p.x - MUTE_BTN.x, p.y - MUTE_BTN.y) < MUTE_BTN.r + 8) { muted = !muted; return; }
+  if (scene === 'play' && paused) { onPauseTap(p); return; }
   if (scene !== 'play') onTap(p);
 });
 
@@ -439,6 +484,41 @@ try { unlocked = clamp(parseInt(localStorage.getItem('chrono_unlocked') || '1', 
 }
 const levelOpen = n => n <= unlocked || debugParam;
 function unlockLevel(n) { if (n > unlocked) { unlocked = Math.min(MAX_LEVEL, n); try { localStorage.setItem('chrono_unlocked', String(unlocked)); } catch (e) {} } }
+// best score per level (chrono_best = {"1":n,"2":n}); also merged from the hub's account progress
+let best = {};
+try { const b = JSON.parse(localStorage.getItem('chrono_best') || '{}'); if (b && typeof b === 'object') for (let n = 1; n <= MAX_LEVEL; n++) { const v = Math.floor(+b[n]); if (v > 0) best[n] = v; } } catch (e) {}
+const saveBest = () => { try { localStorage.setItem('chrono_best', JSON.stringify(best)); } catch (e) {} };
+function recordBest(lv, sc) { sc = Math.floor(sc); if (sc > (best[lv] || 0)) { best[lv] = sc; saveBest(); return true; } return false; }
+const unlockedList = () => { const a = []; for (let n = 1; n <= unlocked; n++) a.push(n); return a; };
+function setProgress(m) {
+  let ok = false;
+  if (Array.isArray(m.unlockedLevels)) {
+    let hi = 0; for (const v of m.unlockedLevels) { const n = Math.floor(+v); if (n >= 1 && n <= MAX_LEVEL) hi = Math.max(hi, n); }
+    if (hi >= 1) { ok = true; unlockLevel(hi); } // levels unlock in order, so the union is the highest level
+  }
+  if (m.bestScores && typeof m.bestScores === 'object') {
+    let any = false; ok = true;
+    for (let n = 1; n <= MAX_LEVEL; n++) { const v = Math.floor(+m.bestScores[n]); if (v > (best[n] || 0)) { best[n] = v; any = true; } }
+    if (any) saveBest();
+  }
+  postParent({ type: 'CHRONO_PROGRESS_APPLIED', ok, unlockedLevels: unlockedList(), bestScores: Object.assign({}, best) });
+}
+// ---------- Run tracking (hub stats) ----------
+let run = null; // { id, level, kills, deaths, bossMs, ended }
+const newRunId = () => { try { if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID(); } catch (e) {} let r = ''; while (r.length < 20) r += Math.random().toString(36).slice(2); return 'r-' + Date.now().toString(36) + '-' + r.slice(0, 16); };
+const runMeta = () => ({ difficulty: DIFF[difficulty].n, ship: customShip ? (customShipName || 'custom') : 'default', pilot: pilotName || '' });
+function startRun() {
+  if (run && !run.ended) endRun('quit');
+  run = { id: newRunId(), level, kills: 0, deaths: 0, bossMs: null, ended: false };
+  postParent(Object.assign({ type: 'CHRONO_RUN_START', runId: run.id, level }, runMeta()));
+}
+function endRun(result) {
+  if (!run || run.ended) return; run.ended = true;
+  if (result !== 'quit') recordBest(run.level, score);
+  const m = runMeta();
+  postParent({ type: 'CHRONO_RUN_ENDED', runId: run.id, level: run.level, result, score, timeMs: Math.round(runMs), difficulty: m.difficulty, kills: run.kills, deaths: run.deaths, ship: m.ship, pilot: m.pilot });
+}
+const runActive = () => !!(run && !run.ended && scene === 'play');
 
 function resetPlayer(keepThrust) {
   const thrust = keepThrust ? Math.min(1, player ? player.thrust : 0) : 0;
@@ -457,6 +537,8 @@ function newGame(lv, cont) {
     for (let i = 0; i < cont.drones; i++) drones.push({ x: 30, y: H / 2 });
     noHangar = true;
   }
+  pauseConfirm = false; pauseSel = 0;
+  startRun();
 }
 let launchT = 99; const LAUNCH = 2.4;
 function clearEnemies() { enemies.length = 0; eBullets.length = 0; spawnIdx = SCRIPT.findIndex(s => s.t >= LV[level].bossT - 1); if (spawnIdx < 0) spawnIdx = SCRIPT.length; }
@@ -721,9 +803,11 @@ function spawn(s) {
     enemies.push({ k: 'barge', x: W + 120, y: H / 2, w: 200, h: 72, hp: 85 * D.hp, max: 85 * D.hp, cool: 1.2, lcool: 2.5, t: 0, red: true, sc: 4000 });
     popups.push({ x: W / 2, y: 120, txt: 'MID-BOSS — ORE CRUSHER', t: 2.4, c: '#ffb347' });
   } else if (s.type === 'refinery') {
+    if (run) run.bossMs = runMs;
     boss = { kind: 'refinery', x: W + 240, y: H / 2, w: 400, h: 200, hp: 150 * D.hp, max: 150 * D.hp, t: 0, open: false, cool: 1, acool: 1.5, mcool: 3, phase: 1, flash: 0, dying: 0, ang: 0 };
   } else if (s.type === 'warn') { warnT = 4; sfx.warn(); }
   else if (s.type === 'boss') {
+    if (run) run.bossMs = runMs;
     boss = { x: W + 200, y: H / 2, w: 320, h: 160, hp: 120 * D.hp, max: 120 * D.hp, t: 0, open: false, cool: 1, phase: 1, flash: 0, dying: 0 };
   }
 }
@@ -793,6 +877,7 @@ function explode(x, y, n = 18, c = MAG, sp = 220) {
   }
 }
 function killEnemy(e) {
+  if (run) run.kills++;
   score += e.sc; popups.push({ x: e.x, y: e.y, txt: '+' + e.sc, t: 0.8, c: '#fff' });
   const bigK = e.k === 'hauler' || e.k === 'barge';
   explode(e.x, e.y, bigK ? 80 : 18, e.red ? RED : (e.k === 'miner' || e.k === 'aster' ? '#ffb347' : MAG), bigK ? 400 : 220);
@@ -809,7 +894,7 @@ function playerDie() {
   if (player.inv > 0 || player.dead > 0) return;
   if (player.shield > 0) { player.shield--; player.inv = 0.4; sfx.hit(); return; }
   explode(player.x, player.y, 60, TEAL, 360); sfx.big(); shake = 0.5;
-  lives--; player.dead = 1.5;
+  lives--; player.dead = 1.5; if (run) run.deaths++;
 }
 
 // ---------- Update ----------
@@ -833,7 +918,7 @@ function update(dt) {
   // player
   if (p.dead > 0) {
     p.dead -= dt;
-    if (p.dead <= 0) { if (lives <= 0) { scene = 'over'; hiScore = Math.max(hiScore, score); setTimeout(() => playClip('clip2', level === 2 ? 'LEVEL 2 // THE DUST BELT — RUN FAILED' : 'EPISODE 1 // FIRST RUN — RUN FAILED', null), 1200); return; } resetPlayer(true); meterIdx = -1; }
+    if (p.dead <= 0) { if (lives <= 0) { scene = 'over'; hiScore = Math.max(hiScore, score); endRun('died'); setTimeout(() => playClip('clip2', level === 2 ? 'LEVEL 2 // THE DUST BELT — RUN FAILED' : 'EPISODE 1 // FIRST RUN — RUN FAILED', null), 1200); return; } resetPlayer(true); meterIdx = -1; }
   } else {
     const sp = 180 + p.thrust * 45;
     let mx = 0, my = 0;
@@ -1012,7 +1097,7 @@ function updateBoss(dt) {
   if (b.kind === 'refinery' && !(b.dying > 0)) return updateRefinery(dt);
   if (b.dying > 0) {
     b.dying -= dt; if (Math.random() < 0.4 * dt / REF_DT) { explode(b.x + rand(-90, 90), b.y + rand(-80, 80), 20, Math.random() < 0.5 ? RED : MAG, 300); sfx.boom(); shake = 0.3; }
-    if (b.dying <= 0) { explode(b.x, b.y, 200, '#fff', 600); sfx.big(); boss = null; levelClear(); }
+    if (b.dying <= 0) { explode(b.x, b.y, 200, '#fff', 600); sfx.big(); boss = null; if (run) run.kills++; levelClear(); }
     return;
   }
   b.t += dt;
@@ -1052,7 +1137,12 @@ function levelClear() {
   scene = 'clear';
   setTimeout(() => playClip('clip3', 'EPISODE 1 // FIRST RUN — THE DROP', () => { clearInfo.ready = true; clearInfo.t = 0; }), 900);
   // Hook for the Base44 hub: it listens for this message to unlock Episode 1.
-  try { window.parent.postMessage({ type: 'CHRONO_LEVEL_CLEARED', level: 1, score, timeMs: Math.round(runMs), difficulty: DIFF[difficulty].n }, '*'); } catch (e) {}
+  clearedMsg(1);
+}
+function clearedMsg(lv) {
+  const m = runMeta(), r = run || { id: null, kills: 0, deaths: 0, bossMs: null };
+  postParent({ type: 'CHRONO_LEVEL_CLEARED', runId: r.id, level: lv, score, timeMs: Math.round(runMs), difficulty: m.difficulty, kills: r.kills, deaths: r.deaths, livesLeft: Math.max(0, lives), bossTimeMs: r.bossMs == null ? null : Math.round(runMs - r.bossMs), ship: m.ship, pilot: m.pilot });
+  endRun('cleared');
 }
 
 function levelClear2() {
@@ -1063,7 +1153,7 @@ function levelClear2() {
   clearInfo = { score, timeMs: Math.round(runMs), rank, shards, t: 0, ready: false, level: 2 };
   scene = 'clear';
   setTimeout(() => { clearInfo.ready = true; clearInfo.t = 0; }, 1400); // no clip for Episode 2 yet
-  try { window.parent.postMessage({ type: 'CHRONO_LEVEL_CLEARED', level: 2, score, timeMs: Math.round(runMs), difficulty: DIFF[difficulty].n }, '*'); } catch (e) {}
+  clearedMsg(2);
 }
 function startNextLevel() { // Level 1 clear -> warp straight into Level 2, carrying the run
   unlockLevel(2); selLevel = 2;
@@ -1291,7 +1381,7 @@ function drawBoss() {
 function drawHUD() {
   // glowing HUD text from cached glyph sprites (was shadowBlur text every frame)
   glyphText('SCORE ' + String(score).padStart(7, '0'), 20, 30, 18, '#fff', TEAL, 8);
-  glyphText('HI ' + String(Math.max(hiScore, score)).padStart(7, '0'), 20, 50, 14, '#aaa', TEAL, 8, false);
+  glyphText('HI ' + String(Math.max(hiScore, score, best[level] || 0)).padStart(7, '0'), 20, 50, 14, '#aaa', TEAL, 8, false);
   glyphText('▲ x' + Math.max(0, lives), 260, 30, 18, TEAL, TEAL, 8);
   glyphText(fmtTime(runMs), 370, 30, 18, '#fff', TEAL, 8);
   // meter: one cached bar per (selected slot, available slots) state
@@ -1355,8 +1445,47 @@ function drawScanlines() { // scanlines + vignette merged into one cached full-s
 
 // title layout buttons
 const TB = { play: { x: W / 2, y: 340, w: 220, h: 44 }, diff: { x: W / 2, y: 386, w: 220, h: 36 }, level: { x: W / 2, y: 428, w: 360, h: 34 }, gfx: { x: W - 84, y: 516, w: 144, h: 28 } };
-const CB = { watch: { x: W / 2 - 240, y: 470, w: 210, h: 42 }, again: { x: W / 2, y: 470, w: 210, h: 42 }, next: { x: W / 2 + 240, y: 470, w: 210, h: 42 } };
-const CB2 = { again: { x: W / 2 - 130, y: 470, w: 220, h: 42 }, title: { x: W / 2 + 130, y: 470, w: 220, h: 42 } };
+const CB = { watch: { x: W / 2 - 336, y: 470, w: 206, h: 50 }, again: { x: W / 2 - 112, y: 470, w: 206, h: 50 }, next: { x: W / 2 + 112, y: 470, w: 206, h: 50 }, home: { x: W / 2 + 336, y: 470, w: 206, h: 50 } };
+const CB2 = { again: { x: W / 2 - 250, y: 470, w: 220, h: 50 }, title: { x: W / 2, y: 470, w: 220, h: 50 }, home: { x: W / 2 + 250, y: 470, w: 220, h: 50 } };
+const OB = { retry: { x: W / 2 - 140, y: 410, w: 240, h: 54 }, home: { x: W / 2 + 140, y: 410, w: 240, h: 54 } };
+// pause menu
+const PM = [{ id: 'resume', label: 'RESUME' }, { id: 'restart', label: 'RESTART LEVEL' }, { id: 'gfx', label: 'GFX' }, { id: 'home', label: 'HOME' }].map((b, i) => Object.assign(b, { x: W / 2, y: 196 + i * 66, w: 320, h: 54 }));
+const PC = { leave: { x: W / 2 - 130, y: 360, w: 220, h: 54 }, stay: { x: W / 2 + 130, y: 360, w: 220, h: 54 } };
+let pauseConfirm = false, pauseSel = 0;
+function setPaused(v) {
+  paused = !!v; pauseConfirm = false; if (paused) pauseSel = 0;
+  touch.id = null; touch.active = false; touch.dx = touch.dy = 0;
+}
+function goHome() { // HOME: tell the hub (when framed) and return to our own title screen
+  if (runActive()) endRun('quit');
+  paused = false; pauseConfirm = false;
+  if (level >= 1 && level <= MAX_LEVEL && levelOpen(level)) selLevel = level;
+  scene = 'title';
+  if (IN_FRAME) postParent({ type: 'CHRONO_GO_HOME' });
+}
+function pauseAction(id) {
+  if (id === 'resume') setPaused(false);
+  else if (id === 'restart') { const lv = level; paused = false; endRun('quit'); newGame(lv); }
+  else if (id === 'gfx') cycleQuality();
+  else if (id === 'home') { if (runActive()) pauseConfirm = true; else goHome(); }
+}
+function onPauseTap(p) {
+  if (pauseConfirm) { if (inBtn(p, PC.leave)) goHome(); else if (inBtn(p, PC.stay)) pauseConfirm = false; return; }
+  for (const b of PM) if (inBtn(p, b)) { pauseAction(b.id); return; }
+}
+function drawPauseMenu() {
+  ctx.fillStyle = 'rgba(0,0,8,0.72)'; ctx.fillRect(0, 0, W, H);
+  if (pauseConfirm) {
+    centerText('LEAVE RUN?', 230, 44, '#fff', RED);
+    centerText('Progress this run is lost', 284, 18, '#cff');
+    btn(PC.leave, 'LEAVE', true); btn(PC.stay, 'STAY', false);
+    drawTextSpr(textSpr('Enter / Y = leave · Esc / N = stay', 12, '#8a93a8', '', 0, false), W / 2, 420, 'center');
+    return;
+  }
+  centerText('PAUSED', 122, 44);
+  for (let i = 0; i < PM.length; i++) { const b = PM[i]; btn(b, b.id === 'gfx' ? 'GFX: ' + qMode : b.label, i === pauseSel); }
+  drawTextSpr(textSpr('▲▼ + Enter · P/Esc resume · R restart · G gfx · H home', 12, '#8a93a8', '', 0, false), W / 2, 470, 'center');
+}
 function cycleLevel(d) {
   const n = ((selLevel - 1 + d + MAX_LEVEL) % MAX_LEVEL) + 1;
   if (!levelOpen(n)) { toast = { txt: 'LEVEL ' + n + ' LOCKED — CLEAR LEVEL ' + (n - 1) + ' TO UNLOCK', t: 2 }; sfx.hit(); return; }
@@ -1451,14 +1580,16 @@ function onTap(p) {
     if (inBtn(p, TB.level)) { cycleLevel(1); return; }
     startIntro();
   } else if (scene === 'crawl') { if (crawlT > 0.4) newGame(briefLevel); }
-  else if (scene === 'over' && !inCut) { selLevel = level; scene = 'title'; }
+  else if (scene === 'over' && !inCut) { if (inBtn(p, OB.home)) goHome(); else { selLevel = level; scene = 'title'; } }
   else if (scene === 'clear' && clearInfo.ready && clearInfo.t > 1.5) {
     if (clearInfo.level === 2) {
       if (inBtn(p, CB2.again)) newGame(2);
       else if (inBtn(p, CB2.title)) { selLevel = 2; scene = 'title'; }
+      else if (inBtn(p, CB2.home)) goHome();
       return;
     }
-    if (inBtn(p, CB.watch)) playClip('clip3', 'EPISODE 1 // FIRST RUN — THE DROP', null);
+    if (inBtn(p, CB.home)) goHome();
+    else if (inBtn(p, CB.watch)) playClip('clip3', 'EPISODE 1 // FIRST RUN — THE DROP', null);
     else if (inBtn(p, CB.again)) newGame(1);
     else if (inBtn(p, CB.next)) startNextLevel();
   }
@@ -1467,6 +1598,18 @@ function onAnyPress() {
   if (scene === 'title') { if (keys.ArrowLeft || keys.ArrowRight) return; }
 }
 window.addEventListener('keydown', e => {
+  if (scene === 'play' && paused) { // pause menu (P/Esc handled by the input handler above)
+    const k = e.key;
+    if (pauseConfirm) { if (k === 'Enter' || k === 'y' || k === 'Y') goHome(); else if (k === 'n' || k === 'N') pauseConfirm = false; return; }
+    if (k === 'ArrowUp' || k === 'w' || k === 'W') pauseSel = (pauseSel + PM.length - 1) % PM.length;
+    else if (k === 'ArrowDown' || k === 's' || k === 'S') pauseSel = (pauseSel + 1) % PM.length;
+    else if (k === 'Enter' || k === ' ') pauseAction(PM[pauseSel].id);
+    else if (k === 'r' || k === 'R') pauseAction('restart');
+    else if (k === 'g' || k === 'G') pauseAction('gfx');
+    else if (k === 'h' || k === 'H') pauseAction('home');
+    return;
+  }
+  if ((e.key === 'h' || e.key === 'H') && !inCut && (scene === 'over' || (scene === 'clear' && clearInfo && clearInfo.ready && clearInfo.t > 1.5))) { goHome(); return; }
   if (scene === 'title') {
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') difficulty = (difficulty + (e.key === 'ArrowRight' ? 1 : 2)) % 3;
     else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') cycleLevel(e.key === 'ArrowDown' ? 1 : -1);
@@ -1497,7 +1640,10 @@ function draw(dt) {
     btn(TB.diff, '◀ ' + DIFF[difficulty].n + ' ▶', false);
     btn(TB.level, '▲ LEVEL ' + selLevel + ': ' + LV[selLevel].short + ' ▼', false);
     { ctx.font = 'bold 11px monospace'; ctx.textAlign = 'left'; let lx = TB.level.x + TB.level.w / 2 + 12;
-      for (let n = 1; n <= MAX_LEVEL; n++) { const open = levelOpen(n); ctx.fillStyle = n === selLevel ? TEAL : open ? '#cff' : '#666'; ctx.fillText((open ? 'L' + n : 'L' + n + ' 🔒'), lx, TB.level.y + 4); lx += open ? 28 : 52; } }
+      for (let n = 1; n <= MAX_LEVEL; n++) { const open = levelOpen(n); ctx.fillStyle = n === selLevel ? TEAL : open ? '#cff' : '#666'; ctx.fillText((open ? 'L' + n : 'L' + n + ' 🔒'), lx, TB.level.y + 4); lx += open ? 28 : 52; }
+      ctx.textAlign = 'right'; const bx = TB.level.x - TB.level.w / 2 - 14;
+      for (let n = 1; n <= MAX_LEVEL; n++) { ctx.fillStyle = n === selLevel ? TEAL : '#9aa3b8'; ctx.fillText('L' + n + ' BEST ' + (best[n] ? String(best[n]).padStart(7, '0') : '———'), bx, TB.level.y - 4 + (n - 1) * 15); }
+      ctx.textAlign = 'left'; }
     drawTextSpr(textSpr('Move: Arrows/WASD · Fire: Space (hold) · Chrono power-up: Shift/K · Level: ▲▼ · Pause: P · Mute: M', 13, '#aaa', '', 0, false), W / 2, 466, 'center');
     drawTextSpr(textSpr('Phone: drag to fly (auto-fire) · tap CHRONO to power up', 13, '#aaa', '', 0, false), W / 2, 484, 'center');
     if (pilotImg || pilotName) drawPilot(70, 80, 30, true);
@@ -1546,8 +1692,9 @@ function draw(dt) {
     ctx.globalAlpha = 1;
     if (warnT > 0 && Math.floor(warnT * 4) % 2) { ctx.fillStyle = 'rgba(255,0,40,0.18)'; ctx.fillRect(0, H / 2 - 50, W, 100); centerText('⚠ WARNING ⚠  ' + LV[level].warn, H / 2 + 10, 26, '#fff', RED); }
     drawHUD();
-    if (paused) { ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, 0, W, H); centerText('PAUSED', H / 2, 48); centerText('P / tap pause to resume', H / 2 + 40, 16, TEAL); }
-    if (scene === 'over') { ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, 0, W, H); centerText('RUN FAILED', H / 2 - 30, 52, '#fff', RED); centerText('SCORE ' + score + '   TIME ' + fmtTime(runMs), H / 2 + 20, 18); centerText('[ tap / Enter to retry ]', H / 2 + 70, 16, TEAL); }
+    if (paused && scene === 'play') drawPauseMenu();
+    if (scene === 'over') { ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, 0, W, H); centerText('RUN FAILED', H / 2 - 60, 52, '#fff', RED); centerText('SCORE ' + score + '   TIME ' + fmtTime(runMs) + (best[level] ? '   BEST ' + best[level] : ''), H / 2 - 10, 18);
+      if (!inCut) { btn(OB.retry, 'RETRY', true); btn(OB.home, 'HOME', false); drawTextSpr(textSpr('Enter = retry · H = home', 12, '#8a93a8', '', 0, false), W / 2, 470, 'center'); } }
   } else if (scene === 'intro') {
     ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
     bgStrip(1); // pre-bake the Level 1 backdrop while the intro clip covers the screen
@@ -1575,7 +1722,7 @@ function draw(dt) {
       ctx.globalAlpha = A(t * 0.8 - 0.9) * (0.75 + 0.25 * Math.sin(t * 3)); centerText('EPISODE 2 // COMING SOON', 282, 32, TEAL, TEAL);
       ctx.globalAlpha = A(t - 1.5) * 0.85;
       centerText(`LEVEL 2 CLEAR · SCORE ${clearInfo.score} · TIME ${fmtTime(clearInfo.timeMs)} · RANK ${clearInfo.rank}`, 380, 15, '#cff');
-      if (t > 1.5) { btn(CB2.again, 'PLAY AGAIN', true); btn(CB2.title, 'TITLE', false); }
+      if (t > 1.5) { btn(CB2.again, 'PLAY AGAIN', true); btn(CB2.title, 'LEVEL SELECT', false); btn(CB2.home, 'HOME', false); }
       ctx.globalAlpha = 1;
     } else { centerText('LEVEL 2 CLEAR', H / 2, 40, '#fff', MAG); }
   } else if (scene === 'clear') {
@@ -1591,7 +1738,7 @@ function draw(dt) {
       centerText('COMING SOON', 292, 30, '#fff', MAG);
       ctx.globalAlpha = A(t - 1.5) * 0.85;
       centerText(`LEVEL 1 CLEAR · SCORE ${clearInfo.score} · TIME ${fmtTime(clearInfo.timeMs)} · RANK ${clearInfo.rank}`, 380, 15, '#cff');
-      if (t > 1.5) { btn(CB.watch, '▶ REPLAY CLIP', false); btn(CB.again, 'PLAY AGAIN', false); btn(CB.next, 'NEXT LEVEL ▶', Math.floor(t * 2) % 2 === 0); }
+      if (t > 1.5) { btn(CB.watch, '▶ REPLAY CLIP', false); btn(CB.again, 'PLAY AGAIN', false); btn(CB.next, 'NEXT LEVEL ▶', Math.floor(t * 2) % 2 === 0); btn(CB.home, 'HOME', false); }
       ctx.globalAlpha = 1;
     }
   }
@@ -1623,6 +1770,16 @@ function drawHangar(t) {
   ctx.restore();
 }
 
+// ---------- Auto-pause when the tab/app is hidden; report a quit if the page closes mid-run ----------
+function onHidden() {
+  if (scene === 'play' && !paused) setPaused(true);
+  try { if (actx && actx.state === 'running') actx.suspend(); } catch (e) {}
+  try { if (musicEl && !musicEl.paused) musicEl.pause(); } catch (e) {}
+}
+try {
+  document.addEventListener('visibilitychange', () => { if (document.hidden) onHidden(); else last = performance.now(); });
+} catch (e) {}
+window.addEventListener('pagehide', () => { if (runActive()) endRun('quit'); });
 // ---------- Loop ----------
 let last = performance.now(), fps = 60, frameMs = 16.7;
 // ---------- Adaptive quality ----------

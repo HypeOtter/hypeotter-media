@@ -68,6 +68,65 @@ const imgTitle = IMG.title_bg, imgUnlock = IMG.unlock_bg;
 const ready = im => im && im.complete && im.naturalWidth > 0;
 let rockPattern = null;
 
+// ---------- Custom ship skins (Ship Forge) ----------
+// Cosmetic only: hitbox, speed and weapons never change.
+// Sources: ?ship=<https or data URL>, postMessage {type:'CHRONO_SET_SHIP', image, name} from the hub, or the last saved skin.
+const SHIP_ORIGINS = [/^https:\/\/([a-z0-9-]+\.)*base44\.app$/, /^https:\/\/([a-z0-9-]+\.)*base44\.com$/, /^https:\/\/hypeotter\.github\.io$/];
+let customShip = null, customShipName = '';
+function keyShip(img) {
+  // Fit to a 600x288 working canvas, remove the flat background (chroma key from corner colour), trim, return a canvas.
+  const MW = 600, MH = 288, sc = Math.min(MW / img.naturalWidth, MH / img.naturalHeight, 1);
+  const w = Math.max(1, Math.round(img.naturalWidth * sc)), h = Math.max(1, Math.round(img.naturalHeight * sc));
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d');
+  x.drawImage(img, 0, 0, w, h);
+  let d; try { d = x.getImageData(0, 0, w, h); } catch (e) { return c; }
+  const p = d.data, corners = [[2, 2], [w - 3, 2], [2, h - 3], [w - 3, h - 3]];
+  let r = 0, g = 0, b = 0, opaque = 0;
+  for (const [cx, cy] of corners) { const i = (cy * w + cx) * 4; r += p[i]; g += p[i + 1]; b += p[i + 2]; if (p[i + 3] > 200) opaque++; }
+  r /= 4; g /= 4; b /= 4;
+  if (opaque >= 3) { // only key when the background is solid (already-transparent PNGs pass through)
+    for (let i = 0; i < p.length; i += 4) {
+      const dist = Math.hypot(p[i] - r, p[i + 1] - g, p[i + 2] - b);
+      if (dist < 60) p[i + 3] = 0; else if (dist < 110) p[i + 3] = Math.round(p[i + 3] * (dist - 60) / 50);
+    }
+  }
+  let x0 = w, y0 = h, x1 = 0, y1 = 0;
+  for (let yy = 0; yy < h; yy++) for (let xx = 0; xx < w; xx++) if (p[(yy * w + xx) * 4 + 3] > 24) { if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (yy < y0) y0 = yy; if (yy > y1) y1 = yy; }
+  x.putImageData(d, 0, 0);
+  if (x1 <= x0 || y1 <= y0) return c;
+  const t = document.createElement('canvas'); t.width = x1 - x0 + 1; t.height = y1 - y0 + 1;
+  t.getContext('2d').drawImage(c, x0, y0, t.width, t.height, 0, 0, t.width, t.height);
+  return t;
+}
+function setCustomShip(src, name, save) {
+  if (!src || src === 'default') { customShip = null; customShipName = ''; try { localStorage.removeItem('chrono_ship'); } catch (e) {} return; }
+  if (!/^(https:|data:image\/(png|jpeg|webp);base64,)/.test(src)) return;
+  const im = new Image(); im.crossOrigin = 'anonymous';
+  im.onload = () => {
+    customShip = keyShip(im); customShip.complete = true; customShip.naturalWidth = customShip.width;
+    customShipName = (name || 'Custom ship').slice(0, 40);
+    if (save && src.length < 3e6) { try { localStorage.setItem('chrono_ship', JSON.stringify({ src, name: customShipName })); } catch (e) {} }
+    try { window.parent.postMessage({ type: 'CHRONO_SHIP_APPLIED', ok: true, name: customShipName }, '*'); } catch (e) {}
+  };
+  im.onerror = () => { try { window.parent.postMessage({ type: 'CHRONO_SHIP_APPLIED', ok: false }, '*'); } catch (e) {} };
+  im.src = src;
+}
+window.addEventListener('message', ev => {
+  if (!SHIP_ORIGINS.some(re => re.test(ev.origin))) return;
+  const m = ev.data || {};
+  if (m.type === 'CHRONO_SET_SHIP') setCustomShip(m.image, m.name, true);
+});
+{
+  let q = null; try { q = new URLSearchParams(location.search).get('ship'); } catch (e) {}
+  if (q) setCustomShip(q, 'Custom ship', true);
+  else { try { const sv = JSON.parse(localStorage.getItem('chrono_ship') || 'null'); if (sv) setCustomShip(sv.src, sv.name, false); } catch (e) {} }
+  try { window.parent.postMessage({ type: 'CHRONO_READY', version: 11 }, '*'); } catch (e) {}
+}
+function shipSize() { // fit the skin inside a 120x50 box (hitbox unchanged)
+  if (!customShip) return [104, 50];
+  const a = customShip.width / customShip.height; return a > 120 / 50 ? [120, 120 / a] : [50 * a, 50];
+}
+
 // ---------- Audio (WebAudio synth) ----------
 let actx = null, muted = false, musicNode = null, inCut = false, sfxBus = null, musicBus = null;
 const SFX_VOL = 0.7, MUSIC_VOL = 0.42;
@@ -581,14 +640,16 @@ function flame(x, y, len, c, wdt = 4) {
 }
 function drawShip(x, y, blink) {
   if (blink && Math.floor(performance.now() / 80) % 2) return;
-  if (ready(IMG.ship)) {
+  const SH = customShip || IMG.ship;
+  if (ready(SH)) {
+    const [sw, shh] = shipSize();
     const f = 22 + Math.random() * 14;
     flame(x - 46, y - 8, f, TEAL, 3.5); flame(x - 46, y + 6, f, TEAL, 3.5);
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
     const sg = ctx.createRadialGradient(x, y, 0, x, y, 70); sg.addColorStop(0, 'rgba(25,224,208,0.16)'); sg.addColorStop(1, 'rgba(25,224,208,0)');
     ctx.fillStyle = sg; ctx.fillRect(x - 70, y - 70, 140, 140); ctx.restore();
-    ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.9)'; ctx.shadowBlur = 7; sprite(IMG.ship, x, y, 104, 50);
-    ctx.shadowColor = 'rgba(170,255,250,1)'; ctx.shadowBlur = 10; sprite(IMG.ship, x, y, 104, 50); ctx.restore();
+    ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.9)'; ctx.shadowBlur = 7; sprite(SH, x, y, sw, shh);
+    ctx.shadowColor = 'rgba(170,255,250,1)'; ctx.shadowBlur = 10; sprite(SH, x, y, sw, shh); ctx.restore();
     return;
   }
   // engine flame

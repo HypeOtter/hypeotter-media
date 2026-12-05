@@ -164,6 +164,9 @@ def bits(man):
     return title, q, tags, credit
 
 def caption(p, man, yt):
+    cap = (man.get("captions") or {})
+    if cap.get(p.split("_")[0] if p.startswith("tiktok") else p):  # hand-written caption in the manifest wins
+        return cap[p.split("_")[0] if p.startswith("tiktok") else p][:{"twitter": 280, "threads": 500}.get(p, 2200)]
     title, q, tags, credit = bits(man)
     t = " ".join(tags + ["#hypeotter"])
     if p == "twitter":
@@ -238,14 +241,14 @@ def b2_chan(p):
             print("second Buffer unavailable:", str(ex)[:150])
     return _B2.get(p)
 
-def buffer_video(p, chan, text, url, link, secs, tok_env="BUFFER_TOKEN"):
+def buffer_video(p, chan, text, url, link, secs, tok_env="BUFFER_TOKEN", fb_type=None):
     asset = '[{ video: { url: %s } }]' % json.dumps(url)
     meta = ""
     if p == "instagram":
         meta = 'metadata: { instagram: { type: reel, shouldShareToFeed: true } },'
     elif p == "facebook":
         # firstComment needs a paid Buffer plan, so the link rides in the caption instead
-        meta = 'metadata: { facebook: { type: %s } },' % ("reel" if secs <= CFG["max_seconds"]["facebook"] else "post")
+        meta = 'metadata: { facebook: { type: %s } },' % (fb_type or ("reel" if secs <= CFG["max_seconds"]["facebook"] else "post"))
         if link and link not in text:
             text = text + "\n\n" + link
     elif link and p in ("twitter", "threads"):
@@ -401,7 +404,7 @@ def post():
                 if p not in chans:
                     res = (False, "no Buffer channel")
                 else:
-                    ok, pid = buffer_video(p, chans[p], text, url, link, secs)
+                    ok, pid = buffer_video(p, chans[p], text, url, link, secs, fb_type=man.get("fb_type"))
                     if ok:
                         pending[p] = (pid, "BUFFER_TOKEN"); continue
                     res = (False, pid)

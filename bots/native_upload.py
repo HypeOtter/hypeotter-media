@@ -387,7 +387,7 @@ def post():
     pending = {}
     for p in todo:
         text = caption(p, man, yt)
-        link = link_line(p, yt) if CFG["link_reply"] and yt else ""
+        link = link_line(p, yt) if CFG["link_reply"] and yt and not man.get("captions") else ""
         limit = CFG["max_seconds"].get(p)
         if limit and secs > limit and p != "facebook":
             res = (False, f"too long for {p} ({secs:.0f}s > {limit}s)"); rec[p] = {"ok": False, "tries": 99, "ref": res[1], "at": now}

@@ -12,6 +12,10 @@ on:
         description: "Comma list of platforms (blank = config): twitter,facebook,threads,instagram,tiktok"
         type: string
         default: ""
+      media_src:
+        description: "Optional direct video URL (for files too big for the private repo)"
+        type: string
+        default: ""
       dry_run:
         description: "Host the file and print captions, post nothing"
         type: boolean
@@ -58,10 +62,12 @@ jobs:
           GH_TOKEN: ${{ secrets.PRIVATE_DATA_TOKEN }}
           SLUG: ${{ steps.pick.outputs.slug }}
           TOKEN: ${{ steps.pick.outputs.token }}
+          MEDIA_SRC: ${{ inputs.media_src }}
         run: |
           mkdir -p site/v/$TOKEN
+          if [ -n "$MEDIA_SRC" ]; then curl -sfL "$MEDIA_SRC" -o "site/v/$TOKEN/$SLUG.mp4"; else
           curl -sfL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github.raw" \
-            "https://api.github.com/repos/HypeOtter/HypeOtter/contents/approved/$SLUG/final.mp4" -o "site/v/$TOKEN/$SLUG.mp4"
+            "https://api.github.com/repos/HypeOtter/HypeOtter/contents/approved/$SLUG/final.mp4" -o "site/v/$TOKEN/$SLUG.mp4"; fi
           test -s "site/v/$TOKEN/$SLUG.mp4"
           touch site/.nojekyll
           cp -r pages/. site/

@@ -414,9 +414,6 @@ def post():
                 if not tiktok_ready(p):
                     print(p, "waiting: account not connected yet"); continue
                 res = tiktok(path, p)
-                if res[0]:
-                    acct = "@hypeotter" if p == "tiktok" else "@" + p[len("tiktok_"):]
-                    kit_msg(f"TikTok draft is in the {acct} TikTok inbox: {slug}\nPaste this caption, then post:\n{text}")
             else:
                 res = (False, "unknown platform")
         except Exception as ex:

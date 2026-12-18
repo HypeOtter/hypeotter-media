@@ -1,0 +1,30 @@
+name: Telegram relay
+# Long-polls Telegram so Approve/Hold/DM taps reach the private repo within seconds (public repo = free minutes).
+# Each run polls ~5h45m, then starts the next one. Hourly cron restarts it if the chain ever breaks.
+on:
+  schedule:
+    - cron: "7 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+concurrency: tg-relay
+jobs:
+  relay:
+    if: github.repository == 'HypeOtter/hypeotter-media'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
+      - name: Relay Telegram taps and replies
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          PRIVATE_DATA_TOKEN: ${{ secrets.PRIVATE_DATA_TOKEN }}
+          RELAY_SECONDS: "20700"
+        run: pip -q install requests && python3 bots/tg_relay.py
+      - name: Start next relay run
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run tg_relay.yml -R ${{ github.repository }} --ref main

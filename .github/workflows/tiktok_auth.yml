@@ -34,6 +34,8 @@ jobs:
           ACCT: ${{ inputs.account }}
           KEY: ${{ secrets.TIKTOK_CLIENT_KEY }}
           SECRET: ${{ secrets.TIKTOK_CLIENT_SECRET }}
+          CLIPS_KEY: ${{ secrets.TIKTOK_CLIPS_CLIENT_KEY }}
+          CLIPS_SECRET: ${{ secrets.TIKTOK_CLIPS_CLIENT_SECRET }}
           REDIRECT: https://hypeotter.github.io/hypeotter-media/
         run: |
           python3 - <<'PY'
@@ -42,7 +44,11 @@ jobs:
           acct = "".join(ch for ch in (os.environ.get("ACCT") or "hypeotter").lower().lstrip("@") if ch.isalnum() or ch in "._")
           OUT = "data/social/tiktok_auth.json" if acct in ("", "hypeotter") else f"data/social/tiktok_auth_{acct}.json"
           print("account:", acct)
-          body = urllib.parse.urlencode({"client_key": os.environ["KEY"], "client_secret": os.environ["SECRET"],
+          key, sec = os.environ["KEY"], os.environ["SECRET"]
+          if acct == "hypeotterclips":
+              key, sec = os.environ.get("CLIPS_KEY", ""), os.environ.get("CLIPS_SECRET", "")
+              if not sec: raise SystemExit("TIKTOK_CLIPS_CLIENT_SECRET not set")
+          body = urllib.parse.urlencode({"client_key": key, "client_secret": sec,
               "code": code, "grant_type": "authorization_code", "redirect_uri": os.environ["REDIRECT"]}).encode()
           req = urllib.request.Request("https://open.tiktokapis.com/v2/oauth/token/", body,
               {"Content-Type": "application/x-www-form-urlencoded"})

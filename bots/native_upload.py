@@ -302,8 +302,14 @@ TT_AUTH = os.path.join(ROOT, "social", "tiktok_auth.json")  # private repo only;
 def tt_auth_path(p="tiktok"):
     return TT_AUTH if p == "tiktok" else os.path.join(ROOT, "social", f"tiktok_auth_{p[len('tiktok_'):]}.json")
 
+def tt_keys(p="tiktok"):
+    # @hypeotterclips has its own developer app (jcoolfyb dev account); everything else uses the original app.
+    if p == "tiktok_hypeotterclips":
+        return os.environ.get("TIKTOK_CLIPS_CLIENT_KEY", ""), os.environ.get("TIKTOK_CLIPS_CLIENT_SECRET", "")
+    return os.environ.get("TIKTOK_CLIENT_KEY", ""), os.environ.get("TIKTOK_CLIENT_SECRET", "")
+
 def tiktok_ready(p="tiktok"):
-    return bool(os.environ.get("TIKTOK_CLIENT_SECRET")) and (
+    return bool(tt_keys(p)[1]) and (
         os.path.exists(tt_auth_path(p)) or (p == "tiktok" and bool(os.environ.get("TIKTOK_REFRESH_TOKEN"))))
 
 def tiktok(path, p="tiktok"):
@@ -311,7 +317,7 @@ def tiktok(path, p="tiktok"):
     auth = jload(AUTH, {})
     rt = auth.get("refresh_token") or (os.environ.get("TIKTOK_REFRESH_TOKEN", "") if p == "tiktok" else "")
     st, b = http("https://open.tiktokapis.com/v2/oauth/token/", urllib.parse.urlencode({
-        "client_key": os.environ["TIKTOK_CLIENT_KEY"], "client_secret": os.environ["TIKTOK_CLIENT_SECRET"],
+        "client_key": tt_keys(p)[0], "client_secret": tt_keys(p)[1],
         "grant_type": "refresh_token", "refresh_token": rt}).encode(),
         {"Content-Type": "application/x-www-form-urlencoded"})
     d0 = json.loads(b or "{}")

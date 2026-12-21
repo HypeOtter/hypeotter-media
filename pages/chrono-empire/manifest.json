@@ -1,0 +1,19 @@
+{
+  "updated": "2026-12-21",
+  "game_url": "https://hypeotter.github.io/hypeotter-media/chrono-empire/",
+  "playable_levels": [1, 2],
+  "episodes": [
+    {"n": 1, "title": "Cold Start", "level": 1, "status": "unlockable", "video_url": "https://hypeotter.github.io/hypeotter-media/chrono-empire/clip3.mp4"},
+    {"n": 2, "title": "Dust Belt", "level": 2, "status": "unlockable", "video_url": "https://hypeotter.github.io/hypeotter-media/chrono-empire/clip3.mp4"},
+    {"n": 3, "title": "The Cartel Cut", "level": 3, "status": "coming_soon", "video_url": ""},
+    {"n": 4, "title": "Ghost Manifest", "level": 4, "status": "coming_soon", "video_url": ""},
+    {"n": 5, "title": "Customs Lockdown", "level": 5, "status": "coming_soon", "video_url": ""},
+    {"n": 6, "title": "Neon Vigil", "level": 6, "status": "coming_soon", "video_url": ""},
+    {"n": 7, "title": "The Long Haul", "level": 7, "status": "coming_soon", "video_url": ""},
+    {"n": 8, "title": "Blood Freight", "level": 8, "status": "coming_soon", "video_url": ""},
+    {"n": 9, "title": "Gemini Protocol", "level": 9, "status": "coming_soon", "video_url": ""},
+    {"n": 10, "title": "Empire of Ash", "level": 10, "status": "coming_soon", "video_url": ""}
+  ],
+  "skins": [],
+  "announcement": ""
+}

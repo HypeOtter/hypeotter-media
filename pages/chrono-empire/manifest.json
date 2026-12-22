@@ -1,10 +1,10 @@
 {
-  "updated": "2026-12-21",
+  "updated": "2026-12-22",
   "game_url": "https://hypeotter.github.io/hypeotter-media/chrono-empire/",
-  "playable_levels": [1, 2],
+  "playable_levels": [1, 2, 3],
   "episodes": [
     {"n": 1, "title": "Cold Start", "level": 1, "status": "unlockable", "video_url": "https://hypeotter.github.io/hypeotter-media/chrono-empire/clip3.mp4"},
-    {"n": 2, "title": "Dust Belt", "level": 2, "status": "unlockable", "video_url": "https://hypeotter.github.io/hypeotter-media/chrono-empire/clip3.mp4"},
+    {"n": 2, "title": "Dust Belt", "level": 2, "status": "unlockable", "video_url": "https://hypeotter.github.io/hypeotter-media/chrono-empire/clip4.mp4"},
     {"n": 3, "title": "The Cartel Cut", "level": 3, "status": "coming_soon", "video_url": ""},
     {"n": 4, "title": "Ghost Manifest", "level": 4, "status": "coming_soon", "video_url": ""},
     {"n": 5, "title": "Customs Lockdown", "level": 5, "status": "coming_soon", "video_url": ""},
